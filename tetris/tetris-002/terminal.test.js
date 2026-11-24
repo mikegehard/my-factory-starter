@@ -5,7 +5,7 @@ const { PassThrough } = require('node:stream');
 const { test } = require('node:test');
 const { startSession } = require('./terminal');
 
-function openSession(isRaw = false) {
+function openSession(isRaw = false, options = {}) {
   const stdin = new PassThrough();
   stdin.isTTY = true;
   stdin.isRaw = isRaw;
@@ -16,7 +16,7 @@ function openSession(isRaw = false) {
   };
   const signals = new EventEmitter();
   const stdout = new PassThrough();
-  const close = startSession({ stdin, stdout, signals });
+  const close = startSession({ stdin, stdout, signals, ...options });
   assert.equal(stdout.read().toString(), 'Tetris\nPress Q to quit.\n');
   assert.deepEqual(rawModes, [true]);
   return { stdin, signals, close, rawModes };
@@ -61,6 +61,37 @@ for (const [name, exitCode, stop] of [
     assertClosed(session, exitCode);
   });
 }
+
+test('keyboard controls and gravity dispatch gameplay actions; game over and quit stop gravity', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const actions = [];
+  const updates = [];
+  const game = {
+    gameOver: false,
+    dispatch(action) {
+      actions.push(action);
+      if (action === 'drop') this.gameOver = true;
+      return true;
+    },
+  };
+  const options = { game, onUpdate: (state) => updates.push(state.gameOver) };
+  const session = openSession(false, options);
+  t.after(session.close);
+  t.mock.timers.tick(500);
+  for (const key of ['\x1b[D', '\x1b[C', '\x1b[B', '\x1b[A', ' ']) session.stdin.write(key);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(actions, ['tick', 'left', 'right', 'down', 'rotate', 'drop']);
+  assert.deepEqual(updates, [false, false, false, false, false, false, true]);
+  session.stdin.write('q');
+  assertClosed(session, undefined);
+
+  game.gameOver = false;
+  const second = openSession(false, options);
+  t.after(second.close);
+  second.stdin.write('q');
+  t.mock.timers.tick(500);
+  assert.equal(actions.length, 6);
+});
 
 test('EOF restores raw mode and closes the session', async () => {
   const session = openSession();
