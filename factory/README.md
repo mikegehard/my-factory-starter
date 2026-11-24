@@ -1,6 +1,7 @@
 # Kotlin factory
 
-Requires JDK 21. The Gradle wrapper downloads Gradle on its first run.
+Requires JDK 21 and Git; the test doubles also require Python 3.
+The Gradle wrapper downloads Gradle on its first run.
 
 From this folder, run the homework examples without calling real agents:
 
@@ -8,37 +9,51 @@ From this folder, run the homework examples without calling real agents:
 ./gradlew test
 ```
 
-To select only the optional real-agent examples:
+Step definitions are grouped by feature in `src/test/kotlin/steps/` and share
+one `FactoryContext` per scenario. The feature files in `spec/features/`
+are the tests; do not edit them. The machines' doubles are external commands
+in the test resources, outside the factory implementation.
+
+## Homework 002: checking the work
+
+The chosen validator lens is **testability**. It reviews obstacles to testing
+behavior: terminal dependencies in game logic, uncontrolled time or
+randomness, and state that cannot be observed without elaborate setup.
+Findings should identify concrete code and explain what is difficult to test.
+Style preferences and speculative future needs are outside this lens.
+
+From the repository root:
 
 ```sh
-./gradlew cucumber -Ptags=@real-agent
+bin/factory --seed tetris/spec.md --target tetris/tetris-002
+bin/factory --seed tetris/spec.md --target tetris/tetris-002 --all
+npm --prefix tetris/tetris-002 start
 ```
 
-Step definitions belong in `src/test/kotlin/steps/`, in package `steps`.
-The feature files in `spec/features/` are the tests; do not edit them.
+A new target's first pass asks the planner to write its plan. Later passes
+ask the doer to do the next task, then ask the validator to review only the
+current task's changes. Rejected findings go back to the doer, which records
+them as subtasks and tries again. Accepted work is committed before the
+planner marks the task done. A further commit records that plan update.
+Only the selected target's files are staged and committed.
 
-From the repository root, run the factory:
+The default is at most three attempts per task. If validation remains
+unsatisfied, the factory exits with an error and leaves the work available
+without committing it. To change the limit or the validator lens:
 
 ```sh
-bin/factory --seed tetris/spec.md --target tetris/tetris-001
+bin/factory --seed tetris/spec.md --target tetris/tetris-002 --max-attempts 5 --lens testability --all
 ```
 
-Each invocation asks the agent to write a plan or do its next task, then commits
-only the selected target's work and `.factory/plan.md`. Add `--all` to keep
-running until the agent reports `{"complete": true}`. The factory reads the
-agent's last JSON result; it never reads the plan itself.
+All three machines run `pi -p` by default. `--harness /path/to/command`
+chooses a compatible command for the run. Each call receives its machine
+role and instructions in the prompt. The factory reads the last JSON line
+from the planner (`complete`) and validator (`satisfied`, `findings`). It
+never reads the plan. Prompts, argument parsing, and result parsing are pure
+functions in `Core.kt`; processes, files, and Git stay in `Main.kt`.
 
-The default agent is `pi`, invoked with `-p` and the prompt. Use
-`--harness /path/to/agent` to choose another compatible command.
-
-To build and play the first practice generation from the repository root:
-
-```sh
-bin/factory --seed tetris/spec.md --target tetris/tetris-001 --all
-npm --prefix tetris/tetris-001 start
-```
-
-The regular suite uses external test agents in temporary repositories. The
-optional `@real-agent` scenarios still require step definitions for running
-and inspecting the real game; the commands above are the manual exercise.
-This iteration does not validate the generated work.
+The optional `@real-agent` scenarios still need step definitions for running
+and inspecting the real game. The CLI commands above are the manual exercise.
+After building, compare the generation with homework 001, starting with any
+recorded findings in `.factory/plan.md`. Keep the seed and model the same if
+you try a different lens in a fresh target.

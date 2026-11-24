@@ -13,7 +13,7 @@ class PlanningSteps(private val context: FactoryContext) {
     fun absentPlan() = with(context) { assertTrue(!File(target, ".factory/plan.md").exists()) }
 
     @Given("a plan with three tasks, none of them done")
-    fun threeTasks() = with(context) { options["FINAL_UPDATE"] = "yes"; preparePlan("- [ ] alpha\n- [ ] beta\n- [ ] gamma\n") }
+    fun threeTasks() = with(context) { preparePlan("- [ ] alpha\n- [ ] beta\n- [ ] gamma\n") }
 
     @Given("a plan in which every task is done")
     fun donePlan() = with(context) { preparePlan("- [x] alpha\n- [x] beta\n") }
@@ -25,7 +25,12 @@ class PlanningSteps(private val context: FactoryContext) {
     fun othersUndone() = with(context) { kotlin.test.assertEquals(listOf("- [ ] beta", "- [ ] gamma"), plan.readLines().drop(1)) }
 
     @Given("a plan whose first task is done")
-    fun firstAlreadyDone() = with(context) { preparePlan("- [x] alpha\n- [ ] beta\n- [ ] gamma\n") }
+    fun firstAlreadyDone() = with(context) {
+        preparePlan("- [x] alpha\n- [ ] beta\n- [ ] gamma\n")
+        File(target, "alpha.txt").writeText("Work for alpha\n")
+        git("add", "--", "alpha.txt")
+        git("commit", "--quiet", "-m", "Earlier task's work", "--", "alpha.txt")
+    }
 
     @Then("the plan shows every task as done")
     fun allDone() { context.allDone() }
@@ -43,7 +48,10 @@ class PlanningSteps(private val context: FactoryContext) {
     fun hasPlan() = with(context) { assertTrue(plan.isFile, output) }
 
     @Then("the plan shows every task as not done")
-    fun allUndone() = with(context) { assertTrue(plan.readLines().isNotEmpty() && plan.readLines().all { it.startsWith("- [ ] ") }) }
+    fun allUndone() = with(context) {
+        val tasks = plan.readLines().filter { it.startsWith("- [") }
+        assertTrue(tasks.isNotEmpty() && tasks.all { it.startsWith("- [ ] ") }, plan.readText())
+    }
 
     @Then("the committed plan matches the plan on disk")
     fun committedPlan() { context.committedPlan() }
@@ -60,7 +68,7 @@ class PlanningSteps(private val context: FactoryContext) {
     @Then("the plan shows the first two tasks as done")
     fun firstTwoDone() = with(context) { kotlin.test.assertEquals(listOf("- [x] alpha", "- [x] beta", "- [ ] gamma"), plan.readLines()) }
 
-    @Given("the agent keeps its plan in prose")
+    @Given("the planner keeps its plan in prose")
     fun prosePlan() = with(context) { options["PROSE_PLAN"] = "yes" }
 
     @Then("the work for alpha and beta has been committed")
@@ -69,4 +77,8 @@ class PlanningSteps(private val context: FactoryContext) {
             workCommits().flatMap { files(it) }.filter { !it.endsWith(".factory/plan.md") }.toSet())
         cleanTarget()
     }
+
+    @Given("the doer keeps its plan in prose")
+    fun doerProsePlan() = with(context) { options["PROSE_PLAN"] = "yes" }
+
 }

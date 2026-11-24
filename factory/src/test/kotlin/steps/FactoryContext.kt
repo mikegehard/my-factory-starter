@@ -1,6 +1,11 @@
 package steps
 
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlin.test.assertTrue
 
 // Cucumber creates one context per scenario and shares it through constructor injection.
@@ -17,12 +22,22 @@ class FactoryContext {
     val generations = mutableMapOf<String, Pair<Map<String, Int>, String>>()
     var chooseSeed = true
     var chooseTarget = true
+    val extraArgs = mutableListOf<String>()
     var all = false
     var exitCode = -1
     var output = ""
     var before = emptyList<String>()
     val options = mutableMapOf<String, String>()
     val plan get() = File(target, ".factory/plan.md")
+
+    fun machineCalls(role: String): List<JsonObject> {
+        val log = File(workspace, "agent-calls")
+        return if (!log.exists()) emptyList() else log.readLines()
+            .map { Json.parseToJsonElement(it).jsonObject }
+            .filter { it["role"]?.jsonPrimitive?.contentOrNull == role }
+    }
+
+    fun prompts(role: String) = machineCalls(role).map { it.getValue("prompt").jsonPrimitive.content }
 
     fun git(vararg args: String): String {
         val builder = ProcessBuilder(listOf("git") + args).directory(target.takeIf { it.isDirectory } ?: workspace)
@@ -69,11 +84,11 @@ class FactoryContext {
         )
         if (chooseSeed) command.addAll(listOf("--seed", seed.relativeTo(workspace).path))
         if (chooseTarget) command.addAll(listOf("--target", if (absoluteTarget) target.absolutePath else target.relativeTo(workspace).path))
+        command.addAll(extraArgs)
         if (all) command.add("--all")
         harness?.let { command.addAll(listOf("--harness", it)) }
         val builder = ProcessBuilder(command).directory(workspace).redirectErrorStream(true)
         builder.environment()["PATH"] = File(workspace, "agents").absolutePath + ":" + System.getenv("PATH")
-        builder.environment()["AGENT_PROMPT"] = File(workspace, "agent-prompt").absolutePath
         builder.environment()["AGENT_CALLS"] = File(workspace, "agent-calls").absolutePath
         identity(builder)
         builder.environment().putAll(options)
