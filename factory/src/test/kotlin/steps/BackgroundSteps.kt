@@ -1,0 +1,29 @@
+package steps
+
+import io.cucumber.java.en.Given
+import java.io.File
+import java.nio.file.Files
+
+class BackgroundSteps(private val context: FactoryContext) {
+    @Given("a copy of the factory")
+    fun copyFactory() = with(context) {
+        workspace = Files.createTempDirectory("factory-example-").toFile()
+        File("build/install/factory").copyRecursively(File(workspace, "factory"))
+        File(workspace, "factory/bin/factory").setExecutable(true)
+        val git = ProcessBuilder("git", "init", "--quiet")
+            .directory(workspace).redirectErrorStream(true).start()
+        val message = git.inputStream.bufferedReader().readText()
+        check(git.waitFor() == 0) { message }
+    }
+
+    @Given("a new target")
+    fun newTarget() = with(context) {
+        target = File(workspace, "target").apply { mkdirs() }
+    }
+
+    @Given("a seed describing a game of Tetris")
+    fun tetrisSeed() = with(context) {
+        seed = File(workspace, "seed.md")
+        seed.writeText("Build a game of Tetris in the terminal, started with npm start, within 24 rows.\n")
+    }
+}

@@ -2,73 +2,69 @@ package factory
 
 import java.io.File
 import java.io.IOException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val options = parseOptions(args.toList()).getOrElse { fail(it.message.orEmpty()) }
+    val target = File(options.target).canonicalFile
+    val seed = File(options.seed).canonicalFile.takeIf { it.isFile } ?: fail("there is no seed")
+    prepareTarget(target)
+    val prompt = buildPrompt(seed.path, File(target, ".factory/plan.md").path)
+
+    do {
+        val answer = callAgent(target, options.harness, prompt)
+        val result = parseAgentResult(answer).getOrElse { fail(it.message.orEmpty()) }
+        commitTarget(target)
+        println(result.json)
+        if (result.complete) {
+            println("factory stopped")
+            break
+        }
+    } while (options.all)
+}
 
 private fun fail(message: String): Nothing {
     System.err.println(message)
     exitProcess(1)
 }
 
-fun main(args: Array<String>) {
-    fun option(name: String): String? = args.indexOf(name).takeIf { it >= 0 }
-        ?.let { args.getOrNull(it + 1)?.takeUnless { value -> value.startsWith("--") } }
-
-    val target = File(option("--target") ?: fail("a target is required")).canonicalFile
-    val seed = option("--seed")?.let { File(it).canonicalFile }
-        ?.takeIf { it.isFile } ?: fail("there is no seed")
-    val harness = option("--harness") ?: "pi"
+private fun prepareTarget(target: File) {
     target.mkdirs()
+    if (git(target, "rev-parse", "--show-toplevel").exitCode != 0) checkedGit(target, "init", "--quiet")
+}
 
-    fun git(vararg command: String): Pair<Int, String> {
-        val process = ProcessBuilder(listOf("git") + command).directory(target)
-            .redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readText()
-        return process.waitFor() to output
+private fun callAgent(target: File, harness: String, prompt: String): String {
+    val process = try {
+        ProcessBuilder(harness, "-p", prompt).directory(target)
+            .redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    } catch (e: IOException) {
+        fail("could not run the agent: ${e.message}")
     }
-    fun checkedGit(vararg command: String) {
-        val (status, output) = git(*command)
-        if (status != 0) fail(output)
-    }
-    if (git("rev-parse", "--show-toplevel").first != 0) checkedGit("init", "--quiet")
+    process.outputStream.close()
+    val answer = process.inputStream.bufferedReader().readText()
+    if (process.waitFor() != 0) fail("could not run the agent")
+    return answer
+}
 
-    val plan = File(target, ".factory/plan.md")
-    val prompt = """
-        Read the seed at ${seed.path}. Keep your plan at ${plan.path}.
-        If there is no plan, write a few tasks from the seed without doing product work.
-        Otherwise do the first unfinished task in this target and mark it done in the plan.
-        If no tasks remain, report completion.
-        End with one line of JSON containing the boolean field "complete" and, if you did a task, "task".
-    """.trimIndent()
-    do {
-        val process = try {
-            ProcessBuilder(harness, "-p", prompt).directory(target)
-                .redirectError(ProcessBuilder.Redirect.INHERIT).start()
-        } catch (e: IOException) {
-            fail("could not run the agent: ${e.message}")
-        }
-        process.outputStream.close()
-        val answer = process.inputStream.bufferedReader().readText()
-        if (process.waitFor() != 0) fail("could not run the agent")
-        val result = answer.lineSequence().mapNotNull { line ->
-            runCatching { Json.parseToJsonElement(line) }.getOrNull()?.let { line to it }
-        }.lastOrNull() ?: fail("could not read the agent's result")
-        val complete = (((result.second as? JsonObject)?.get("complete")) as? JsonPrimitive)
-            ?.takeUnless { it.isString }?.booleanOrNull
-            ?: fail("could not read the agent's result")
-        checkedGit("add", "--", ".")
-        when (git("diff", "--cached", "--quiet", "--", ".").first) {
-            0 -> Unit
-            1 -> checkedGit("commit", "--quiet", "-m", "Factory pass", "--", ".")
-            else -> fail("could not inspect target changes")
-        }
-        println(result.first)
-        if (complete) {
-            println("factory stopped")
-            break
-        }
-    } while ("--all" in args)
+private fun commitTarget(target: File) {
+    checkedGit(target, "add", "--", ".")
+    when (git(target, "diff", "--cached", "--quiet", "--", ".").exitCode) {
+        0 -> Unit
+        1 -> checkedGit(target, "commit", "--quiet", "-m", "Factory pass", "--", ".")
+        else -> fail("could not inspect target changes")
+    }
+}
+
+private data class CommandResult(val exitCode: Int, val output: String)
+
+private fun git(target: File, vararg command: String): CommandResult {
+    val process = ProcessBuilder(listOf("git") + command).directory(target)
+        .redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText()
+    return CommandResult(process.waitFor(), output)
+}
+
+private fun checkedGit(target: File, vararg command: String) {
+    val result = git(target, *command)
+    if (result.exitCode != 0) fail(result.output)
 }

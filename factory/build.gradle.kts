@@ -18,6 +18,7 @@ application {
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation("io.cucumber:cucumber-java:8.1.0")
+    testImplementation("io.cucumber:cucumber-picocontainer:8.1.0")
     testImplementation(kotlin("test"))
 }
 

@@ -1,0 +1,113 @@
+package steps
+
+import java.io.File
+import kotlin.test.assertTrue
+
+// Cucumber creates one context per scenario and shares it through constructor injection.
+class FactoryContext {
+    lateinit var workspace: File
+    lateinit var target: File
+    lateinit var seed: File
+    var harness: String? = "test-agent"
+    var absoluteTarget = true
+    var outside: File? = null
+    var unrelatedSnapshot = emptyMap<String, Int>()
+    var stagedBefore = ""
+    var unstagedBefore = ""
+    val generations = mutableMapOf<String, Pair<Map<String, Int>, String>>()
+    var chooseSeed = true
+    var chooseTarget = true
+    var all = false
+    var exitCode = -1
+    var output = ""
+    var before = emptyList<String>()
+    val options = mutableMapOf<String, String>()
+    val plan get() = File(target, ".factory/plan.md")
+
+    fun git(vararg args: String): String {
+        val builder = ProcessBuilder(listOf("git") + args).directory(target.takeIf { it.isDirectory } ?: workspace)
+            .redirectErrorStream(true)
+        identity(builder)
+        val process = builder.start()
+        val result = process.inputStream.bufferedReader().readText().trim()
+        check(process.waitFor() == 0) { result }
+        return result
+    }
+
+    fun identity(builder: ProcessBuilder) {
+        builder.environment().putAll(mapOf(
+            "GIT_AUTHOR_NAME" to "Factory test", "GIT_AUTHOR_EMAIL" to "factory@example.test",
+            "GIT_COMMITTER_NAME" to "Factory test", "GIT_COMMITTER_EMAIL" to "factory@example.test"
+        ))
+    }
+
+    fun commits(): List<String> {
+        val process = ProcessBuilder("git", "rev-list", "--all")
+            .directory(target.takeIf { it.isDirectory } ?: workspace).redirectErrorStream(true).start()
+        val result = process.inputStream.bufferedReader().readText()
+        return if (process.waitFor() == 0) result.lines().filter { it.isNotBlank() } else emptyList()
+    }
+
+    fun newCommits() = commits().filter { it !in before }
+
+    fun files(commit: String) = git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit)
+        .lines().filter { it.isNotBlank() }
+
+    fun workCommits() = newCommits().filter { hash -> files(hash).any { !it.endsWith(".factory/plan.md") } }
+
+    fun preparePlan(text: String) {
+        plan.parentFile.mkdirs()
+        plan.writeText(text)
+        git("add", "--", ".factory/plan.md")
+        git("commit", "--quiet", "-m", "Existing plan", "--", ".factory/plan.md")
+    }
+
+    fun runOnePass() {
+        before = commits()
+        val command = mutableListOf(
+            File(workspace, "factory/bin/factory").absolutePath,
+        )
+        if (chooseSeed) command.addAll(listOf("--seed", seed.relativeTo(workspace).path))
+        if (chooseTarget) command.addAll(listOf("--target", if (absoluteTarget) target.absolutePath else target.relativeTo(workspace).path))
+        if (all) command.add("--all")
+        harness?.let { command.addAll(listOf("--harness", it)) }
+        val builder = ProcessBuilder(command).directory(workspace).redirectErrorStream(true)
+        builder.environment()["PATH"] = File(workspace, "agents").absolutePath + ":" + System.getenv("PATH")
+        builder.environment()["AGENT_PROMPT"] = File(workspace, "agent-prompt").absolutePath
+        builder.environment()["AGENT_CALLS"] = File(workspace, "agent-calls").absolutePath
+        identity(builder)
+        builder.environment().putAll(options)
+        val capture = File(workspace, "factory-output")
+        builder.redirectOutput(capture)
+        val process = builder.start()
+        if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.toHandle().descendants().forEach { it.destroyForcibly() }
+            process.destroyForcibly()
+            error("Factory did not stop within 30 seconds")
+        }
+        exitCode = process.exitValue()
+        output = capture.readText()
+    }
+
+    fun runAll() { all = true; runOnePass() }
+
+    fun allDone() { assertTrue(plan.readLines().isNotEmpty() && plan.readLines().all { it.startsWith("- [x] ") }, plan.readText()) }
+
+    fun committedPlan() {
+        kotlin.test.assertEquals(plan.readText().trimEnd(), git("show", "HEAD:./.factory/plan.md"))
+    }
+
+    fun cleanTarget() { kotlin.test.assertEquals("", git("status", "--porcelain", "--", ".")) }
+
+    fun snapshot(folder: File): Map<String, Int> = folder.walkTopDown()
+        .onEnter { it.name != ".git" }.filter { it.isFile }
+        .associate { it.relativeTo(folder).path to it.readBytes().contentHashCode() }
+
+    fun unrelatedFiles(): Map<String, Int> = snapshot(File(workspace, "factory")) +
+        listOf("unrelated.txt", "untracked.txt").associateWith { File(workspace, it).readBytes().contentHashCode() }
+
+    fun cleanUp() {
+        if (::workspace.isInitialized) workspace.deleteRecursively()
+        outside?.deleteRecursively()
+    }
+}
