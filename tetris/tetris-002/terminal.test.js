@@ -4,8 +4,18 @@ const { EventEmitter, once } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { test } = require('node:test');
 const { startSession } = require('./terminal');
+const { createGame } = require('./engine');
 
-function openSession(isRaw = false, options = {}) {
+function readFrame(stdout) {
+  const output = stdout.read().toString();
+  assert.ok(output.startsWith('\x1b[H\x1b[2J'));
+  const rows = output.slice('\x1b[H\x1b[2J'.length).split('\n');
+  assert.equal(rows.length, 24);
+  assert.ok(rows.every((row) => row.length > 0 && row.length < 80));
+  return rows;
+}
+
+function openSession(t, isRaw = false, options = {}) {
   const stdin = new PassThrough();
   stdin.isTTY = true;
   stdin.isRaw = isRaw;
@@ -16,10 +26,12 @@ function openSession(isRaw = false, options = {}) {
   };
   const signals = new EventEmitter();
   const stdout = new PassThrough();
+  stdout.isTTY = true;
   const close = startSession({ stdin, stdout, signals, ...options });
-  assert.equal(stdout.read().toString(), 'Tetris\nPress Q to quit.\n');
+  t.after(close);
+  const firstFrame = readFrame(stdout);
   assert.deepEqual(rawModes, [true]);
-  return { stdin, signals, close, rawModes };
+  return { stdin, stdout, signals, close, rawModes, firstFrame };
 }
 
 function assertClosed({ stdin, signals }, exitCode) {
@@ -41,8 +53,8 @@ test('importing the terminal does not start the CLI', () => {
   assert.equal(result.stdout, '');
 });
 
-test('Q restores the original raw mode and closes only once', () => {
-  const session = openSession();
+test('Q restores the original raw mode and closes only once', (t) => {
+  const session = openSession(t);
   session.stdin.write('Q');
   assertClosed(session, undefined);
   session.close();
@@ -54,8 +66,8 @@ for (const [name, exitCode, stop] of [
   ['SIGINT', 130, ({ signals }) => signals.emit('SIGINT')],
   ['SIGTERM', 143, ({ signals }) => signals.emit('SIGTERM')],
 ]) {
-  test(`${name} restores raw mode and sets exit code ${exitCode}`, () => {
-    const session = openSession(name === 'SIGTERM');
+  test(`${name} restores raw mode and sets exit code ${exitCode}`, (t) => {
+    const session = openSession(t, name === 'SIGTERM');
     stop(session);
     assert.deepEqual(session.rawModes, [true, name === 'SIGTERM']);
     assertClosed(session, exitCode);
@@ -66,35 +78,39 @@ test('keyboard controls and gravity dispatch gameplay actions; game over and qui
   t.mock.timers.enable({ apis: ['setInterval'] });
   const actions = [];
   const updates = [];
-  const game = {
-    gameOver: false,
-    dispatch(action) {
-      actions.push(action);
-      if (action === 'drop') this.gameOver = true;
-      return true;
-    },
+  const game = createGame();
+  game.dispatch = (action) => {
+    actions.push(action);
+    if (action === 'drop') game.gameOver = true;
+    return true;
   };
   const options = { game, onUpdate: (state) => updates.push(state.gameOver) };
-  const session = openSession(false, options);
-  t.after(session.close);
+  const session = openSession(t, false, options);
+  assert.doesNotMatch(session.firstFrame[0], /Game over/);
   t.mock.timers.tick(500);
-  for (const key of ['\x1b[D', '\x1b[C', '\x1b[B', '\x1b[A', ' ']) session.stdin.write(key);
+  readFrame(session.stdout);
+  for (const key of ['\x1b[D', '\x1b[C', '\x1b[B', '\x1b[A']) {
+    session.stdin.write(key);
+    readFrame(session.stdout);
+  }
+  session.stdin.write(' ');
+  assert.match(readFrame(session.stdout)[0], /Game over!/);
   t.mock.timers.tick(1000);
+  assert.equal(session.stdout.read(), null);
   assert.deepEqual(actions, ['tick', 'left', 'right', 'down', 'rotate', 'drop']);
   assert.deepEqual(updates, [false, false, false, false, false, false, true]);
   session.stdin.write('q');
   assertClosed(session, undefined);
 
   game.gameOver = false;
-  const second = openSession(false, options);
-  t.after(second.close);
+  const second = openSession(t, false, options);
   second.stdin.write('q');
   t.mock.timers.tick(500);
   assert.equal(actions.length, 6);
 });
 
-test('EOF restores raw mode and closes the session', async () => {
-  const session = openSession();
+test('EOF restores raw mode and closes the session', async (t) => {
+  const session = openSession(t);
   const ended = once(session.stdin, 'end');
   session.stdin.end();
   await ended;

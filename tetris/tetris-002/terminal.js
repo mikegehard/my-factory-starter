@@ -1,5 +1,6 @@
 const readline = require('node:readline');
 const { createGame } = require('./engine');
+const { renderFrame } = require('./render');
 
 const ACTIONS = new Map([
   ['left', 'left'], ['right', 'right'], ['down', 'down'],
@@ -11,10 +12,17 @@ function startSession({ stdin, stdout, signals, game = createGame(), onUpdate = 
   let closed = false;
   let gravity;
 
+  function draw() {
+    const frame = renderFrame(game);
+    // Avoid a trailing newline on a terminal: it would scroll a 24-row screen.
+    stdout.write(stdout.isTTY ? `\x1b[H\x1b[2J${frame}` : `${frame}\n`);
+    onUpdate(game);
+  }
+
   function update(action) {
     if (!game.dispatch(action)) return;
     if (game.gameOver) clearInterval(gravity);
-    onUpdate(game);
+    draw();
   }
 
   function close() {
@@ -52,9 +60,8 @@ function startSession({ stdin, stdout, signals, game = createGame(), onUpdate = 
   signals.once('SIGTERM', onTerminate);
 
   if (previousRawMode !== null) stdin.setRawMode(true);
-  stdout.write('Tetris\nPress Q to quit.\n');
   if (!game.gameOver) gravity = setInterval(() => update('tick'), 500);
-  onUpdate(game);
+  draw();
   stdin.resume();
   return close;
 }
