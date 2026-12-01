@@ -18,7 +18,7 @@ test('renders active and settled pieces, score and controls in 24 rows', () => {
   assert.match(frame, /\x1b\[91mZZ\x1b\[0m/);
   const rows = stripColors(frame).split('\r\n');
   assert.equal(rows.length, 24);
-  assert.equal(rows[0], '+--------------------+  Next:');
+  assert.equal(rows[0], '+--------------------+    Next:');
   assert.equal(rows[2].slice(0, 22), '|      IIIIIIII      |');
   assert.match(rows[20], /^\|ZZ/);
   assert.equal(rows[21], '+--------------------+');
@@ -40,12 +40,14 @@ test('gives each tetromino a distinct color and resets before drawing the border
 
 test('draws the colored next shape beside the board and updates it after a lock', () => {
   const game = new Game({ random: () => 0 });
-  const preview = () => render(game).split('\r\n').slice(1, 3).map(row => row.split('|')[2]);
-  assert.deepEqual(preview(), ['  \x1b[91mZZZZ\x1b[0m', '    \x1b[91mZZZZ\x1b[0m']);
+  const preview = () => render(game).split('\r\n').slice(0, 5).map((row, index) =>
+    index === 0 ? row.slice(22) : row.slice(row.indexOf('|', 1) + 1));
+  const z = ['    Next:', '  +--------+', '  | \x1b[91mZZZZ\x1b[0m   |', '  |   \x1b[91mZZZZ\x1b[0m |', '  +--------+'];
+  assert.deepEqual(preview(), z);
   game.rotate();
-  assert.deepEqual(preview(), ['  \x1b[91mZZZZ\x1b[0m', '    \x1b[91mZZZZ\x1b[0m']);
+  assert.deepEqual(preview(), z);
   game.hardDrop();
-  assert.deepEqual(preview(), ['    \x1b[95mTT\x1b[0m', '  \x1b[95mTTTTTT\x1b[0m']);
+  assert.deepEqual(preview(), [z[0], z[1], '  |   \x1b[95mTT\x1b[0m   |', '  | \x1b[95mTTTTTT\x1b[0m |', z[4]]);
 });
 
 test('uses a compact preview when there is no room for a side panel', () => {
@@ -54,14 +56,15 @@ test('uses a compact preview when there is no room for a side panel', () => {
     game.hardDrop();
     game.board.forEach(row => row.fill(null));
   }
-  for (const columns of [12, 18, 19, 22, 31, 32]) {
+  for (let columns = 12; columns <= 40; columns++) {
     const rows = stripColors(render(game, columns)).split('\r\n');
     assert.equal(rows.length, 24);
     assert.ok(rows.every(row => row.length <= columns), `frame wraps at ${columns} columns`);
-    const sideShape = { 19: 'IIII', 32: 'IIIIIIII' }[columns];
-    if (sideShape) {
-      assert.match(rows[0], /  Next:$/);
-      assert.ok(rows[1].endsWith(`|  ${sideShape}`));
+    if (columns >= 20) {
+      const width = columns >= 34 ? 8 : 4;
+      assert.match(rows[0], /  +Next:$/);
+      assert.ok(rows[2].endsWith(`|  |${'I'.repeat(width)}|`));
+      assert.ok(rows[3].endsWith(`|  |${' '.repeat(width)}|`));
     } else {
       assert.match(rows[0], /^\+-*Next: I-*\+$/);
     }
@@ -77,7 +80,7 @@ test('clips visible columns without cutting a color sequence', () => {
     assert.equal(rows.length, 24);
     assert.ok(visible.every(row => row.length <= columns && !row.includes('\x1b')));
     assert.match(rows[20], /^\|\x1b\[95mT+\x1b\[0m\|?$/);
-    assert.equal(visible[20].length, Math.min(columns, columns < 22 ? 12 : 22));
+    assert.equal(visible[20].length, Math.min(columns, columns < 34 ? 12 : 22));
   }
 });
 
@@ -133,6 +136,49 @@ function startSession(wasRaw = false, game = new Game({ random: () => 0 })) {
   play({ terminal, clock, game });
   return { terminal, game, clock, frames };
 }
+
+test('the displayed preview matches the type and orientation spawned by the drop key', () => {
+  let calls = 0;
+  const game = new Game({ random: () => calls++ < 6 ? 0 : 0.99 });
+  const { terminal, frames } = startSession(false, game);
+  const rows = () => stripColors(frames.at(-1)).replaceAll('\x1b[K', '').split('\r\n');
+  const footprint = lines => {
+    const occupied = lines.filter(line => /\S/.test(line));
+    const left = Math.min(...occupied.map(line => line.search(/\S/)));
+    return occupied.map(line => line.slice(left).trimEnd());
+  };
+  for (const type of 'ZTSOLJZTSOLJI') {
+    const preview = footprint(rows().slice(2, 4).map(row => row.slice(25, -1)));
+    assert.equal(preview.join('').replaceAll(' ', ''), type.repeat(8));
+    terminal.stdin.write(' ');
+    assert.equal(game.active.type, type);
+    const spawned = footprint(rows().slice(1, 5).map(row => row.slice(1, 21)));
+    assert.deepEqual(spawned, preview);
+    game.board.forEach(row => row.fill(null));
+  }
+  terminal.stdin.write('q');
+});
+
+test('redraw erases the old side panel on resize and at game over', () => {
+  const { terminal, game, frames } = startSession();
+  let screen = [];
+  const paint = () => {
+    const old = screen;
+    screen = stripColors(frames.at(-1)).replace(/^\x1b\[H/, '').split('\r\n').map((row, index) =>
+      row.startsWith('\x1b[K') ? row.slice(3) : row + (old[index]?.slice(row.length) ?? ''));
+  };
+  paint();
+  assert.equal(screen[1].slice(22), '  +--------+');
+  terminal.stdout.columns = 33;
+  terminal.stdout.emit('resize');
+  paint();
+  assert.equal(screen[1], '|          |  +----+');
+  for (let i = 0; i < 20 && !game.gameOver; i++) terminal.stdin.write(' ');
+  assert.equal(game.gameOver, true);
+  paint();
+  assert.deepEqual(screen.slice(0, 5).map(row => row.slice(12)), ['', '', '', '', '']);
+  terminal.stdin.write('q');
+});
 
 test('dispatches terminal keys, stops gravity at game over, and restores the terminal on quit', () => {
   const { terminal, game, clock, frames } = startSession();
