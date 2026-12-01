@@ -5,12 +5,18 @@ const test = require('node:test');
 const { Game } = require('../src/game');
 const { play, render } = require('../src/terminal');
 
+const stripColors = text => text.replace(/\x1b\[[\d;]+m/g, '');
+const RESTORE_SCREEN = '\x1b[0m\x1b[?25h\x1b[?1049l';
+
 test('renders active and settled pieces, score and controls in 24 rows', () => {
   const game = new Game({ random: () => 0 });
   game.board[19][0] = 'Z';
   game.score = 100;
   game.lines = 1;
-  const rows = render(game).split('\r\n');
+  const frame = render(game);
+  assert.match(frame, /\x1b\[96mIIIIIIII\x1b\[0m/);
+  assert.match(frame, /\x1b\[91mZZ\x1b\[0m/);
+  const rows = stripColors(frame).split('\r\n');
   assert.equal(rows.length, 24);
   assert.equal(rows[0], '+--------------------+');
   assert.equal(rows[2], '|      IIIIIIII      |');
@@ -21,10 +27,36 @@ test('renders active and settled pieces, score and controls in 24 rows', () => {
   assert.ok(game.board[1].every(cell => cell === null));
 });
 
+test('gives each tetromino a distinct color and resets before drawing the border', () => {
+  const game = new Game({ random: () => 0 });
+  const pieces = 'IJLOSTZ';
+  game.board[19].splice(0, pieces.length, ...pieces);
+  const row = render(game).split('\r\n')[20];
+  const runs = [...row.matchAll(/\x1b\[([\d;]+)m([A-Z]+)\x1b\[0m/g)];
+  assert.deepEqual(runs.map(run => run[2]), [...pieces].map(piece => piece.repeat(2)));
+  assert.equal(new Set(runs.map(run => run[1])).size, pieces.length);
+  assert.ok(row.endsWith('\x1b[0m      |'));
+});
+
+test('clips visible columns without cutting a color sequence', () => {
+  const game = new Game({ random: () => 0 });
+  game.board[19].fill('T');
+  for (const columns of [5, 12, 22, 80]) {
+    const rows = render(game, columns).split('\r\n');
+    const visible = rows.map(stripColors);
+    assert.equal(rows.length, 24);
+    assert.ok(visible.every(row => row.length <= columns && !row.includes('\x1b')));
+    assert.match(rows[20], /^\|\x1b\[95mT+\x1b\[0m\|?$/);
+    assert.equal(visible[20].length, Math.min(columns, columns < 22 ? 12 : 22));
+  }
+});
+
 test('shows game over without adding a row or wrapping in an 80-column terminal', () => {
   const game = new Game({ random: () => 0 });
   while (!game.gameOver) game.hardDrop();
-  const rows = render(game, 80).split('\r\n');
+  const frame = render(game, 80);
+  assert.match(frame, /\x1b\[[\d;]+m[A-Z]+\x1b\[0m/);
+  const rows = stripColors(frame).split('\r\n');
   assert.equal(rows.length, 24);
   assert.match(rows[22], /^Game over!  Score: \d+  Lines: \d+$/);
   assert.ok(rows.every(row => row.length <= 80));
@@ -105,7 +137,7 @@ test('dispatches terminal keys, stops gravity at game over, and restores the ter
   assert.equal(stdin.listenerCount('keypress'), 0);
   assert.equal(stdout.listenerCount('resize'), 0);
   assert.equal(terminal.listenerCount('exit'), 0);
-  assert.equal(frames.at(-1), '\x1b[?25h\x1b[?1049l');
+  assert.equal(frames.at(-1), RESTORE_SCREEN);
 });
 
 test('quitting during play cancels gravity and preserves an already raw terminal', () => {
@@ -140,7 +172,7 @@ test('restores the terminal and cancels gravity on Ctrl-C or SIGTERM', () => {
     assert.equal(terminal.exitCode, exitCode);
     assert.equal(terminal.stdin.isRaw, false);
     assert.equal(terminal.stdin.isPaused(), true);
-    assert.equal(frames.at(-1), '\x1b[?25h\x1b[?1049l');
+    assert.equal(frames.at(-1), RESTORE_SCREEN);
     const frameCount = frames.length;
     clock.tick();
     assert.equal(frames.length, frameCount);

@@ -2,6 +2,8 @@ const readline = require('node:readline');
 const { Game, WIDTH } = require('./game');
 
 const CONTROLS = 'Left/Right: move  Up: rotate  Down: drop  Space: hard drop  Q: quit';
+const PIECE_COLORS = { I: 96, J: 94, L: '38;5;208', O: 93, S: 92, T: 95, Z: 91 };
+const RESET = '\x1b[0m';
 
 function render(game, columns = 80) {
   const board = game.board.map(row => row.slice());
@@ -12,12 +14,17 @@ function render(game, columns = 80) {
   const status = `${game.gameOver ? 'Game over!  ' : ''}Score: ${game.score}  Lines: ${game.lines}`;
   const controls = columns >= CONTROLS.length ? CONTROLS : '< > Move ^ Turn v Drop Space Hard Q Quit';
   return [
-    border,
-    ...board.map(row => `|${row.map(cell => (cell ?? ' ').repeat(cellWidth)).join('')}|`),
-    border,
-    status,
-    controls,
-  ].map(line => line.slice(0, columns)).join('\r\n');
+    border.slice(0, columns),
+    ...board.map(row => {
+      const line = `|${row.map(cell => (cell ?? ' ').repeat(cellWidth)).join('')}|`;
+      // Clip the visible text first so ANSI escapes never count toward the width.
+      return line.slice(0, columns).replace(/([IJLOSTZ])\1*/g,
+        (run, type) => `\x1b[${PIECE_COLORS[type]}m${run}${RESET}`);
+    }),
+    border.slice(0, columns),
+    status.slice(0, columns),
+    controls.slice(0, columns),
+  ].join('\r\n');
 }
 
 function play({ terminal = process, clock = globalThis, game = new Game() } = {}) {
@@ -60,7 +67,7 @@ function play({ terminal = process, clock = globalThis, game = new Game() } = {}
     stdin.pause();
     if (screenOpen) {
       screenOpen = false;
-      stdout.write('\x1b[?25h\x1b[?1049l');
+      stdout.write(`${RESET}\x1b[?25h\x1b[?1049l`);
     }
   }
 
@@ -83,7 +90,7 @@ function play({ terminal = process, clock = globalThis, game = new Game() } = {}
   stdin.resume();
   stdout.on('resize', draw);
   screenOpen = true;
-  stdout.write('\x1b[?1049h\x1b[?25l\x1b[2J');
+  stdout.write(`\x1b[?1049h${RESET}\x1b[?25l\x1b[2J`);
   draw();
   if (!game.gameOver) timer = clock.setInterval(() => update('tick'), 500);
 }
