@@ -1,5 +1,5 @@
 # Terminal Tetris plan
 
-- [x] Implement the game engine: tetromino spawning, movement, rotation, gravity, collision, locking, line clearing, scoring, and game over. Add engine tests.
-- [x] Implement the terminal interface and wire it to `npm start`: handle controls and gravity, render the board and score, and keep the complete display within 24 rows, including borders, controls, and game-over messages.
-- [x] Verify `npm start`, keyboard controls, and terminal cleanup; test the 24-row display limit during play and at game over.
+- [ ] Implement core game rules: tetromino spawning and movement, rotation, gravity, collision and locking, line clearing, scoring, and game-over detection. Add tests for the core rules.
+- [ ] Add the terminal interface and wire `npm start` to launch it. Display the board, borders, score, controls, and game-over message within 24 rows in every game state. Support keyboard play and restore terminal settings on exit.
+- [ ] Verify the game from `npm start`: play through movement, rotation, dropping, line clears, and game over; check the display height during play and at game over in a 24-row terminal; confirm that quitting returns to a usable shell.
