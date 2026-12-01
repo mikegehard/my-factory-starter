@@ -18,10 +18,10 @@ test('renders active and settled pieces, score and controls in 24 rows', () => {
   assert.match(frame, /\x1b\[91mZZ\x1b\[0m/);
   const rows = stripColors(frame).split('\r\n');
   assert.equal(rows.length, 24);
-  assert.equal(rows[0], '+--------------------+');
-  assert.equal(rows[2], '|      IIIIIIII      |');
+  assert.equal(rows[0], '+--------------------+  Next:');
+  assert.equal(rows[2].slice(0, 22), '|      IIIIIIII      |');
   assert.match(rows[20], /^\|ZZ/);
-  assert.equal(rows[21], rows[0]);
+  assert.equal(rows[21], '+--------------------+');
   assert.equal(rows[22], 'Score: 100  Lines: 1');
   assert.match(rows[23], /Space: hard drop  Q: quit$/);
   assert.ok(game.board[1].every(cell => cell === null));
@@ -36,6 +36,36 @@ test('gives each tetromino a distinct color and resets before drawing the border
   assert.deepEqual(runs.map(run => run[2]), [...pieces].map(piece => piece.repeat(2)));
   assert.equal(new Set(runs.map(run => run[1])).size, pieces.length);
   assert.ok(row.endsWith('\x1b[0m      |'));
+});
+
+test('draws the colored next shape beside the board and updates it after a lock', () => {
+  const game = new Game({ random: () => 0 });
+  const preview = () => render(game).split('\r\n').slice(1, 3).map(row => row.split('|')[2]);
+  assert.deepEqual(preview(), ['  \x1b[91mZZZZ\x1b[0m', '    \x1b[91mZZZZ\x1b[0m']);
+  game.rotate();
+  assert.deepEqual(preview(), ['  \x1b[91mZZZZ\x1b[0m', '    \x1b[91mZZZZ\x1b[0m']);
+  game.hardDrop();
+  assert.deepEqual(preview(), ['    \x1b[95mTT\x1b[0m', '  \x1b[95mTTTTTT\x1b[0m']);
+});
+
+test('uses a compact preview when there is no room for a side panel', () => {
+  const game = new Game({ random: () => 0 });
+  for (let i = 0; i < 6; i++) {
+    game.hardDrop();
+    game.board.forEach(row => row.fill(null));
+  }
+  for (const columns of [12, 18, 19, 22, 31, 32]) {
+    const rows = stripColors(render(game, columns)).split('\r\n');
+    assert.equal(rows.length, 24);
+    assert.ok(rows.every(row => row.length <= columns), `frame wraps at ${columns} columns`);
+    const sideShape = { 19: 'IIII', 32: 'IIIIIIII' }[columns];
+    if (sideShape) {
+      assert.match(rows[0], /  Next:$/);
+      assert.ok(rows[1].endsWith(`|  ${sideShape}`));
+    } else {
+      assert.match(rows[0], /^\+-*Next: I-*\+$/);
+    }
+  }
 });
 
 test('clips visible columns without cutting a color sequence', () => {
@@ -59,6 +89,7 @@ test('shows game over without adding a row or wrapping in an 80-column terminal'
   const rows = stripColors(frame).split('\r\n');
   assert.equal(rows.length, 24);
   assert.match(rows[22], /^Game over!  Score: \d+  Lines: \d+$/);
+  assert.ok(!frame.includes('Next:'));
   assert.ok(rows.every(row => row.length <= 80));
 });
 

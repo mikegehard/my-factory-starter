@@ -21,6 +21,30 @@ test('spawns one of each tetromino per bag on an empty board', () => {
   }
 });
 
+test('previews the next spawn across bag boundaries', () => {
+  const game = withI();
+  const types = 'IZTSOLJIZTSOLJI';
+  for (let i = 1; i < types.length; i++) {
+    const preview = game.nextPiece;
+    assert.equal(preview.type, types[i]);
+    game.hardDrop();
+    assert.equal(game.active.type, preview.type);
+    assert.deepEqual(game.active.shape, preview.shape);
+    game.board.forEach(row => row.fill(null));
+  }
+});
+
+test('movement, rotation and gravity do not consume or alter the preview', () => {
+  const game = withI();
+  const preview = game.nextPiece;
+  game.nextPiece.shape[0] = '...';
+  game.moveLeft();
+  game.rotate();
+  game.tick();
+  game.softDrop();
+  assert.deepEqual(game.nextPiece, preview);
+});
+
 test('moves laterally but cannot pass through walls or settled blocks', () => {
   const game = withI();
   assert.deepEqual(game.activeCells(), [[3, 1], [4, 1], [5, 1], [6, 1]]);
@@ -136,6 +160,7 @@ test('ends the game when the next piece cannot spawn and ignores further input',
   game.board[0][0] = null;
   game.hardDrop();
   assert.equal(game.gameOver, true);
+  assert.equal(game.nextPiece, null);
   assert.deepEqual(game.activeCells(), []);
   const board = game.board.map(row => [...row]);
   const score = game.score;

@@ -5,6 +5,11 @@ const CONTROLS = 'Left/Right: move  Up: rotate  Down: drop  Space: hard drop  Q:
 const PIECE_COLORS = { I: 96, J: 94, L: '38;5;208', O: 93, S: 92, T: 95, Z: 91 };
 const RESET = '\x1b[0m';
 
+function colorCells(text) {
+  return text.replace(/([IJLOSTZ])\1*/g,
+    (run, type) => `\x1b[${PIECE_COLORS[type]}m${run}${RESET}`);
+}
+
 function render(game, columns = 80) {
   const board = game.board.map(row => row.slice());
   for (const [x, y] of game.activeCells()) board[y][x] = game.active.type;
@@ -13,13 +18,29 @@ function render(game, columns = 80) {
   const border = `+${'-'.repeat(WIDTH * cellWidth)}+`;
   const status = `${game.gameOver ? 'Game over!  ' : ''}Score: ${game.score}  Lines: ${game.lines}`;
   const controls = columns >= CONTROLS.length ? CONTROLS : '< > Move ^ Turn v Drop Space Hard Q Quit';
+  const next = game.nextPiece;
+  const previewGap = '  ';
+  const previewHeader = `${previewGap}Next:`;
+  const sidePreview = next && columns >= border.length +
+    Math.max(previewHeader.length, previewGap.length + 4 * cellWidth);
+  const previewRows = sidePreview
+    ? next.shape.filter(row => /[^.]/.test(row)).map(row => {
+      const line = [...row.replaceAll('.', ' ')].map(cell => cell.repeat(cellWidth)).join('');
+      return previewGap + colorCells(line.trimEnd());
+    })
+    : [];
+  let top = border.slice(0, columns);
+  if (next && !sidePreview && top.length >= 9) {
+    // In tight terminals, show the piece letter inside the top border.
+    const start = Math.floor((top.length - 7) / 2);
+    top = `${top.slice(0, start)}Next: ${colorCells(next.type)}${top.slice(start + 7)}`;
+  }
   return [
-    border.slice(0, columns),
-    ...board.map(row => {
+    top + (sidePreview ? previewHeader : ''),
+    ...board.map((row, index) => {
       const line = `|${row.map(cell => (cell ?? ' ').repeat(cellWidth)).join('')}|`;
-      // Clip the visible text first so ANSI escapes never count toward the width.
-      return line.slice(0, columns).replace(/([IJLOSTZ])\1*/g,
-        (run, type) => `\x1b[${PIECE_COLORS[type]}m${run}${RESET}`);
+      // Clip the visible board text before adding ANSI escapes.
+      return colorCells(line.slice(0, columns)) + (previewRows[index] ?? '');
     }),
     border.slice(0, columns),
     status.slice(0, columns),

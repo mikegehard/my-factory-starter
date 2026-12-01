@@ -43,6 +43,12 @@ class Game {
     return this.active ? [...cells(this.active)] : [];
   }
 
+  get nextPiece() {
+    if (this.gameOver) return null;
+    const type = this._bag.at(-1);
+    return { type, shape: SHAPES[type].slice() };
+  }
+
   moveLeft() {
     return this._move(-1, 0);
   }
@@ -118,19 +124,24 @@ class Game {
     this._spawn();
   }
 
-  _spawn() {
-    if (!this._bag.length) {
-      this._bag = Object.keys(SHAPES);
-      for (let i = this._bag.length - 1; i > 0; i--) {
-        const j = Math.floor(this._random() * (i + 1));
-        [this._bag[i], this._bag[j]] = [this._bag[j], this._bag[i]];
-      }
+  _fillBag() {
+    if (this._bag.length) return;
+    this._bag = Object.keys(SHAPES);
+    for (let i = this._bag.length - 1; i > 0; i--) {
+      const j = Math.floor(this._random() * (i + 1));
+      [this._bag[i], this._bag[j]] = [this._bag[j], this._bag[i]];
     }
+  }
+
+  _spawn() {
+    this._fillBag();
     const type = this._bag.pop();
     const shape = SHAPES[type];
     const x = Math.floor((WIDTH - shape.length) / 2);
     this.active = null;
     this.gameOver = !this._tryPiece({ type, shape, x, y: 0 });
+    // Prepare the preview even when the last piece in a bag just spawned.
+    if (!this.gameOver) this._fillBag();
   }
 }
 
