@@ -11,7 +11,7 @@
 - [x] Show a preview of the next tetromino before it enters the board. Keep the complete display within 24 rows and add tests for the preview.
   - Verification: All 24 `npm test` tests passed. The preview matches the next spawn across bag boundaries, shows a colored shape beside the board or a compact letter in narrow terminals, and keeps the frame at 24 rows.
   - [x] Validator (`src/terminal.js:22,36`, `test/terminal.test.js:51`): The side preview now requires room for both its shape and `Next:` header. Regression coverage confirms a compact preview at 18 columns and a side preview at 19, with no wrapping. All 24 tests pass.
-- [ ] Play the game and pay close attention to the next-piece area, which does not seem right. Check its appearance and whether the preview matches the piece that spawns next; investigate and fix any issues found, and add regression tests.
+- [x] Play the game and pay close attention to the next-piece area, which does not seem right. Check its appearance and whether the preview matches the piece that spawns next; investigate and fix any issues found, and add regression tests.
   - [x] Playtest finding: The preview floated beside the board and could switch from a shape to a letter when the terminal grew. Added a centered, framed preview that stays visible from 20 columns upward, plus regression tests for both size thresholds.
   - [x] Redraw finding: When the preview shrank or disappeared, the old draw routine left characters from earlier rows on screen. Clear each row before drawing it and test resize and game-over transitions.
   - [x] Validator (`test/terminal.test.js:175`): Bounded hard-drop attempts at 20 and asserted that game over was reached so a dispatch or lifecycle regression fails rather than hanging.
