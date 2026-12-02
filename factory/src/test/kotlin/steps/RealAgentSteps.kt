@@ -103,7 +103,13 @@ class RealAgentSteps(private val context: FactoryContext) {
                 Look for hard-coded player-facing strings that cannot be translated.
                 Report concrete findings with file locations. Avoid style-only or speculative requests.
                 Change neither the plan nor product files. Do not stage or commit anything.
-            """.trimIndent() else File("machines/validator/AGENTS.md").readText()
+            """.trimIndent() else """
+                Review through the lens: testability.
+                Look for game logic coupled to the terminal, uncontrolled time or randomness, or state that cannot be observed without elaborate setup.
+                Report concrete findings with file locations. Avoid requests based only on style or speculative future needs.
+                Review only the supplied changes; do not recheck earlier committed tasks.
+                You may inspect files, but change neither the plan nor the product files. Do not stage or commit anything.
+            """.trimIndent()
         )
         if (realAgent && !plan.exists()) {
             preparePlan("- [ ] Implement a small terminal Tetris score display.\n")
