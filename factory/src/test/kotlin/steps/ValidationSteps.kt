@@ -45,11 +45,11 @@ class ValidationSteps(private val context: FactoryContext) {
     }
 
     @Given("the validator's lens is testability")
-    fun testability() { context.extraArgs.addAll(listOf("--lens", "testability")) }
+    fun testability() { RealAgentSteps(context).setLens("testability") }
 
     @Then("the validator was given {string}")
     fun lens(lens: String) {
-        assertTrue(context.prompts("validator").last().contains("lens: $lens"))
+        assertTrue(context.instructions("validator").contains(lens))
     }
 
     @Then("the doer was given the validator's findings")

@@ -3,4 +3,4 @@ set -euo pipefail
 
 factory_dir="$(dirname "$(readlink -f "$0")")"
 "$factory_dir/gradlew" --quiet --project-dir "$factory_dir" installDist >&2
-exec "$factory_dir/build/install/factory/bin/factory" "$@"
+FACTORY_HOME="$factory_dir" exec "$factory_dir/build/install/factory/bin/factory" "$@"

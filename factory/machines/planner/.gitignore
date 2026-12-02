@@ -1,0 +1,6 @@
+*
+!.gitignore
+!AGENTS.md
+!machine.json
+!CLAUDE.md
+!config.toml

@@ -9,11 +9,13 @@ fun main(args: Array<String>) {
     val options = parseOptions(args.toList()).getOrElse { fail(it.message.orEmpty()) }
     val target = File(options.target).canonicalFile
     val seed = File(options.seed).canonicalFile.takeIf { it.isFile } ?: fail("there is no seed")
+    val machines = listOf("planner", "doer", "validator").associateWith { loadMachine(it) }
+    machines.values.forEach { it.checkLogin() }
     prepareTarget(target)
     val plan = File(target, ".factory/plan.md")
 
     fun planner(completed: Boolean): PlannerResult {
-        val answer = callAgent(target, options.harness, "planner", plannerPrompt(seed.path, plan.path, completed))
+        val answer = callAgent(target, machines.getValue("planner"), plannerPrompt(seed.path, plan.path, completed))
         return parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
     }
 
@@ -23,8 +25,8 @@ fun main(args: Array<String>) {
         if (hadPlan && !status.complete) {
             var findings = JsonArray(emptyList())
             for (attempt in 1..options.maxAttempts) {
-                callAgent(target, options.harness, "doer", doerPrompt(seed.path, plan.path, findings))
-                val answer = callAgent(target, options.harness, "validator", validatorPrompt(options.lens, currentWork(target)))
+                callAgent(target, machines.getValue("doer"), doerPrompt(seed.path, plan.path, findings))
+                val answer = callAgent(target, machines.getValue("validator"), validatorPrompt(currentWork(target)))
                 val verdict = parseValidationResult(answer).getOrElse { fail(it.message.orEmpty()) }
                 if (verdict.satisfied) break
                 if (attempt == options.maxAttempts) fail("pass hit its limit (${options.maxAttempts} attempts)")
@@ -62,16 +64,61 @@ private fun prepareTarget(target: File) {
     if (git(target, "rev-parse", "--show-toplevel").exitCode != 0) checkedGit(target, "init", "--quiet")
 }
 
-private fun callAgent(target: File, harness: String, machine: String, prompt: String): String {
+private data class Machine(val name: String, val folder: File, val harness: String, val model: String?, val provider: String) {
+    val login get() = File(folder, if (harness == "claude") ".credentials.json" else "auth.json")
+    val key get() = when (harness) {
+        "codex" -> "CODEX_API_KEY"
+        "claude" -> "ANTHROPIC_API_KEY"
+        else -> provider.uppercase() + "_API_KEY"
+    }
+
+    fun checkLogin() {
+        if (!login.isFile && System.getenv(key).isNullOrBlank()) fail("$name cannot sign in")
+    }
+}
+
+private fun loadMachine(name: String): Machine {
+    val home = File(System.getenv("FACTORY_HOME")
+        ?: File(object {}.javaClass.protectionDomain.codeSource.location.toURI()).parentFile.parentFile.path)
+    val folder = File(home, "machines/$name").canonicalFile
+    val config = kotlinx.serialization.json.Json.parseToJsonElement(File(folder, "machine.json").readText())
+        as kotlinx.serialization.json.JsonObject
+    fun field(key: String) = (config[key] as? kotlinx.serialization.json.JsonPrimitive)?.content
+    return Machine(name, folder, field("harness") ?: "pi", field("model"), field("provider") ?: "anthropic")
+}
+
+private fun callAgent(target: File, machine: Machine, prompt: String): String {
+    val command = mutableListOf(machine.harness)
+    val environment = mutableMapOf<String, String>()
+    when (machine.harness) {
+        "claude" -> {
+            environment["CLAUDE_CONFIG_DIR"] = machine.folder.path
+            command.addAll(listOf("-p", "--setting-sources", "user"))
+        }
+        "codex" -> {
+            environment["CODEX_HOME"] = machine.folder.path
+            command.addAll(listOf("exec", "--skip-git-repo-check", "-c", "project_doc_max_bytes=0"))
+        }
+        else -> {
+            environment["PI_CODING_AGENT_DIR"] = machine.folder.path
+            command.addAll(listOf("-p", "--no-session", "--no-context-files",
+                "--append-system-prompt", File(machine.folder, "AGENTS.md").path))
+            if (machine.harness == "pi" && machine.model != null) command.addAll(listOf("--provider", machine.provider))
+        }
+    }
+    machine.model?.let { command.addAll(listOf("--model", it)) }
+    command.add(prompt)
     val process = try {
-        ProcessBuilder(harness, "-p", prompt).directory(target)
-            .redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        val builder = ProcessBuilder(command).directory(target)
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+        builder.environment().putAll(environment)
+        builder.start()
     } catch (e: IOException) {
-        fail("could not run the $machine: ${e.message}")
+        fail("could not run the ${machine.name}: ${e.message}")
     }
     process.outputStream.close()
     val answer = process.inputStream.bufferedReader().readText()
-    if (process.waitFor() != 0) fail("could not run the $machine")
+    if (process.waitFor() != 0) fail("could not run the ${machine.name}")
     return answer
 }
 

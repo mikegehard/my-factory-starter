@@ -10,6 +10,13 @@ class BackgroundSteps(private val context: FactoryContext) {
         workspace = Files.createTempDirectory("factory-example-").toFile()
         File("build/install/factory").copyRecursively(File(workspace, "factory"))
         File(workspace, "factory/bin/factory").setExecutable(true)
+        for (name in listOf("planner", "doer", "validator")) {
+            val folder = File(workspace, "factory/machines/$name").apply { mkdirs() }
+            File(folder, "machine.json").writeText("""{"harness":"test-agent","provider":"anthropic"}""")
+            File(folder, "AGENTS.md").writeText(if (name == "validator") "Review through the lens: testability." else "You are the $name.")
+            File(folder, ".gitignore").writeText("*\n!.gitignore\n!AGENTS.md\n!machine.json\n")
+            File(folder, "auth.json").writeText("{}")
+        }
         val git = ProcessBuilder("git", "init", "--quiet")
             .directory(workspace).redirectErrorStream(true).start()
         val message = git.inputStream.bufferedReader().readText()

@@ -12,8 +12,13 @@ role = prompt.splitlines()[0].removeprefix('Machine: ')
 assert role in ('planner', 'doer', 'validator'), f'Unknown machine: {role}'
 log = Path(os.environ['AGENT_CALLS'])
 previous = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+folder = Path(os.environ.get('PI_CODING_AGENT_DIR') or os.environ.get('CLAUDE_CONFIG_DIR') or os.environ.get('CODEX_HOME'))
+assert '--provider' not in sys.argv or '--model' in sys.argv
+assert '--no-context-files' in sys.argv and '--no-session' in sys.argv
+assert Path(sys.argv[sys.argv.index('--append-system-prompt') + 1]) == folder / 'AGENTS.md'
+instructions = Path(sys.argv[sys.argv.index('--append-system-prompt') + 1]).read_text()
 with log.open('a') as stream:
-    stream.write(json.dumps({'role': role, 'harness': Path(sys.argv[0]).name, 'prompt': prompt}) + '\n')
+    stream.write(json.dumps({'role': role, 'harness': Path(sys.argv[0]).name, 'prompt': prompt, 'instructions': instructions, 'config': str(folder), 'login': (folder / 'auth.json').exists(), 'api_key': bool(os.environ.get('ANTHROPIC_API_KEY')), 'args': sys.argv[1:]}) + '\n')
 
 plan = Path('.factory/plan.md')
 prose = os.environ.get('PROSE_PLAN') == 'yes'

@@ -13,6 +13,7 @@ class FactoryContext {
     lateinit var workspace: File
     lateinit var target: File
     lateinit var seed: File
+    var realAgent = false
     var harness: String? = "test-agent"
     var absoluteTarget = true
     var outside: File? = null
@@ -36,6 +37,8 @@ class FactoryContext {
             .map { Json.parseToJsonElement(it).jsonObject }
             .filter { it["role"]?.jsonPrimitive?.contentOrNull == role }
     }
+
+    fun instructions(role: String) = machineCalls(role).last().getValue("instructions").jsonPrimitive.content
 
     fun prompts(role: String) = machineCalls(role).map { it.getValue("prompt").jsonPrimitive.content }
 
@@ -86,7 +89,7 @@ class FactoryContext {
         if (chooseTarget) command.addAll(listOf("--target", if (absoluteTarget) target.absolutePath else target.relativeTo(workspace).path))
         command.addAll(extraArgs)
         if (all) command.add("--all")
-        harness?.let { command.addAll(listOf("--harness", it)) }
+
         val builder = ProcessBuilder(command).directory(workspace).redirectErrorStream(true)
         builder.environment()["PATH"] = File(workspace, "agents").absolutePath + ":" + System.getenv("PATH")
         builder.environment()["AGENT_CALLS"] = File(workspace, "agent-calls").absolutePath
@@ -95,10 +98,10 @@ class FactoryContext {
         val capture = File(workspace, "factory-output")
         builder.redirectOutput(capture)
         val process = builder.start()
-        if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
+        if (!process.waitFor(if (realAgent) 1800 else 30, java.util.concurrent.TimeUnit.SECONDS)) {
             process.toHandle().descendants().forEach { it.destroyForcibly() }
             process.destroyForcibly()
-            error("Factory did not stop within 30 seconds")
+            error("Factory timed out; output: \n" + capture.readText())
         }
         exitCode = process.exitValue()
         output = capture.readText()

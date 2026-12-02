@@ -24,6 +24,59 @@ class MachineSteps(private val context: FactoryContext) {
     @Given("the validator is always satisfied")
     fun satisfied() { context.options["VALIDATION"] = "always" }
 
+    @Given("no harness is chosen for the validator")
+    fun noValidatorHarness() = with(context) {
+        for (name in listOf("planner", "doer", "validator")) {
+            val folder = File(workspace, "factory/machines/$name").apply { mkdirs() }
+            File(folder, "machine.json").writeText(
+                if (name == "validator") "{}" else """{"harness":"$harness"}"""
+            )
+        }
+    }
+
+    @Given("the doer's AGENTS.md says {string}")
+    fun doerInstructions(text: String) { File(context.workspace, "factory/machines/doer/AGENTS.md").writeText(text) }
+
+    @Given("the validator's AGENTS.md says {string}")
+    fun validatorInstructions(text: String) { File(context.workspace, "factory/machines/validator/AGENTS.md").writeText(text) }
+
+    @Then("the doer was given {string}")
+    fun doerGiven(text: String) { assertTrue(context.instructions("doer").contains(text)) }
+
+    @Then("it was not given {string}")
+    fun validatorNotGiven(text: String) { assertTrue(!context.instructions("validator").contains(text)) }
+
+    @Given("the doer has its own login")
+    fun ownLogin() { File(context.workspace, "factory/machines/doer/auth.json").writeText("""{"test_login":"doer"}""") }
+
+    @Given("the doer has no login")
+    fun noLogin() { File(context.workspace, "factory/machines/doer/auth.json").delete() }
+
+    @Given("there is an API key for the doer's provider")
+    fun apiKey() { context.options["ANTHROPIC_API_KEY"] = "example-key" }
+
+    @Given("there is no API key for the doer's provider")
+    fun noApiKey() { context.options["ANTHROPIC_API_KEY"] = "" }
+
+    @Then("the doer signed in with its own login")
+    fun signedInWithLogin() {
+        assertTrue(context.machineCalls("doer").last()["login"].toString() == "true")
+        assertTrue(context.machineCalls("doer").last()["config"].toString().trim('"') ==
+            File(context.workspace, "factory/machines/doer").canonicalPath)
+    }
+
+    @Then("the doer's login is ignored by Git")
+    fun ignoredLogin() { assertTrue(context.git("check-ignore", "../factory/machines/doer/auth.json").isNotBlank()) }
+
+    @Then("the doer signed in with the API key")
+    fun signedInWithKey() {
+        val call = context.machineCalls("doer").last()
+        assertTrue(call["login"].toString() == "false" && call["api_key"].toString() == "true")
+    }
+
+    @Then("it reports that the doer cannot sign in")
+    fun cannotSignIn() = with(context) { assertTrue(exitCode != 0 && "doer cannot sign in" in output, output) }
+
     @Given("no harness is chosen")
     fun noHarness() = with(context) {
         harness = null
