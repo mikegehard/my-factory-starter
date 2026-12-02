@@ -42,10 +42,10 @@ Only the selected target's files are staged and committed.
 
 The default is at most three attempts per task. If validation remains
 unsatisfied, the factory exits with an error and leaves the work available
-without committing it. It prints the rejected findings and saves them in
-Git's local metadata, separately for each target. Rerunning the same target
-gives the doer those findings; validation success clears them before the next
-task. This retry state is never included in work commits.
+without committing it. It prints the rejected findings and asks the planner
+to record them as unfinished subtasks before stopping, including on the final
+attempt. Rerunning the same target resumes from that plan; the doer addresses
+its unfinished subtasks. The plan is the durable record of remaining work.
 To change the attempt limit:
 
 ```sh

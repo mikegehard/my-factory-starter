@@ -39,6 +39,9 @@ def result(**fields):
     print(json.dumps(fields))
 
 if role == 'planner':
+    if 'PLANNER_RESULT' in os.environ:
+        print(os.environ['PLANNER_RESULT'])
+        sys.exit(0)
     event = json.loads(prompt.split('Event: ', 1)[1].splitlines()[0])
     created = not plan.exists()
     if created:
@@ -76,9 +79,19 @@ elif role == 'doer':
         sys.exit(127)
     task = pending()[0]
     product = Path(os.environ.get('PRODUCT_FILE', f'{task}.txt'))
-    product.write_text(f'Work for {task}\n')
+    lines = plan.read_text().splitlines()
+    subtasks = []
+    if not prose:
+        parent = lines.index(f'- [ ] {task}')
+        for line in lines[parent + 1:]:
+            if line.startswith('- ['): break
+            if line.startswith('  - [ ] '): subtasks.append(line[8:])
+    product.write_text(f'Work for {task}\n' + ''.join(f'Resolved: {finding}\n' for finding in subtasks))
     result(task=task)
 else:
+    if 'VALIDATOR_RESULT' in os.environ:
+        print(os.environ['VALIDATOR_RESULT'])
+        sys.exit(0)
     if os.environ.get('PROSE_ONLY') == 'yes':
         print('I reviewed the work but have no JSON result.')
         sys.exit(0)

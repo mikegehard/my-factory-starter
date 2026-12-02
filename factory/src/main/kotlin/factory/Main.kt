@@ -2,8 +2,6 @@ package factory
 
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlin.system.exitProcess
 
@@ -14,54 +12,78 @@ fun main(args: Array<String>) {
     val machines = listOf("planner", "doer", "validator").associateWith { loadMachine(it) }
     machines.values.forEach { it.checkLogin() }
     prepareTarget(target)
-    val plan = File(target, ".factory/plan.md")
-    val pendingFindings = findingsFile(target)
-
-    fun planner(event: PlannerEvent): PlannerResult {
-        val answer = callAgent(target, machines.getValue("planner"), plannerPrompt(seed.path, plan.path, event))
-        return parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
-    }
-
     do {
-        var event: PlannerEvent = if (pendingFindings.isFile) {
-            PlannerEvent.WorkRejected(Json.parseToJsonElement(pendingFindings.readText()) as JsonArray)
-        } else PlannerEvent.InspectPlan
-        var status = planner(event)
-        if (status.action == PlannerAction.DoTask) {
-            for (attempt in 1..options.maxAttempts) {
-                val findings = (event as? PlannerEvent.WorkRejected)?.findings ?: JsonArray(emptyList())
-                callAgent(target, machines.getValue("doer"), doerPrompt(seed.path, plan.path, findings))
-                val answer = callAgent(target, machines.getValue("validator"), validatorPrompt(currentWork(target)))
-                val verdict = parseValidationResult(answer).getOrElse { fail(it.message.orEmpty()) }
-                if (verdict.satisfied) {
-                    commitTarget(target)
-                    status = planner(PlannerEvent.WorkAccepted)
-                    pendingFindings.delete()
-                    break
-                }
-                event = PlannerEvent.WorkRejected(verdict.findings)
-                pendingFindings.parentFile.mkdirs()
-                pendingFindings.writeText(verdict.findings.toString())
-                System.err.println("Validator findings: ${verdict.findings}")
-                status = planner(event)
-                if (attempt == options.maxAttempts) fail("pass hit its limit (${options.maxAttempts} attempts)")
-            }
-        } else pendingFindings.delete()
-        commitTarget(target)
-        println(status.json)
-        if (status.complete) {
+        val result = runPass(target, seed, machines, options.maxAttempts)
+        println(result.toJson())
+        if (result.isComplete) {
             println("factory stopped")
             break
         }
     } while (options.all)
 }
 
-private fun findingsFile(target: File): File {
-    // Targets may share a repository. Keep their retry state separate and out of work commits.
-    val gitDirectory = checkedGit(target, "rev-parse", "--absolute-git-dir").trim()
-    val targetId = MessageDigest.getInstance("SHA-256").digest(target.path.toByteArray())
-        .joinToString("") { "%02x".format(it) }
-    return File(gitDirectory, "factory/$targetId.findings.json")
+private fun runPass(target: File, seed: File, machines: Map<String, Machine>, maxAttempts: Int): PlannerResult {
+    val decision = preparePlan(target, seed, machines.getValue("planner"))
+
+    val result = when (decision) {
+        PlannerResult.WorkRemaining -> workUntilAccepted(target, seed, machines, maxAttempts)
+        PlannerResult.PlanCreated, PlannerResult.PlanComplete -> decision
+    }
+    commitTarget(target)
+    return result
+}
+
+private fun workUntilAccepted(
+    target: File,
+    seed: File,
+    machines: Map<String, Machine>,
+    maxAttempts: Int
+): PlannerResult {
+    var findings = JsonArray(emptyList())
+    for (attempt in 1..maxAttempts) {
+        runDoer(target, seed, machines.getValue("doer"), findings)
+        val review = runValidator(target, machines.getValue("validator"))
+
+        when (review) {
+            ValidationResult.Satisfied -> {
+                commitTarget(target)
+                return recordAcceptedWork(target, seed, machines.getValue("planner"))
+            }
+            is ValidationResult.Rejected -> {
+                findings = review.findings
+                System.err.println("Validator findings: $findings")
+                recordFindings(target, seed, machines.getValue("planner"), findings)
+            }
+        }
+    }
+    fail("pass hit its limit ($maxAttempts attempts)")
+}
+
+private fun preparePlan(target: File, seed: File, planner: Machine): PlannerResult =
+    runPlanner(target, seed, planner, PlannerEvent.InspectPlan)
+
+private fun recordAcceptedWork(target: File, seed: File, planner: Machine): PlannerResult =
+    runPlanner(target, seed, planner, PlannerEvent.WorkAccepted)
+
+private fun recordFindings(target: File, seed: File, planner: Machine, findings: JsonArray) {
+    // Record feedback for the same unfinished task; the caller continues its retry loop.
+    runPlanner(target, seed, planner, PlannerEvent.WorkRejected(findings))
+}
+
+private fun runPlanner(target: File, seed: File, machine: Machine, event: PlannerEvent): PlannerResult {
+    val plan = File(target, ".factory/plan.md")
+    val answer = callAgent(target, machine, plannerPrompt(seed.path, plan.path, event))
+    return parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
+}
+
+private fun runDoer(target: File, seed: File, machine: Machine, findings: JsonArray) {
+    val plan = File(target, ".factory/plan.md")
+    callAgent(target, machine, doerPrompt(seed.path, plan.path, findings))
+}
+
+private fun runValidator(target: File, machine: Machine): ValidationResult {
+    val answer = callAgent(target, machine, validatorPrompt(currentWork(target)))
+    return parseValidationResult(answer).getOrElse { fail(it.message.orEmpty()) }
 }
 
 private fun currentWork(target: File): String {

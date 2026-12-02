@@ -11,6 +11,17 @@ import kotlin.test.assertTrue
 class ReviewRegressionSteps(private val context: FactoryContext) {
     private var doerCallsBeforeResume = 0
 
+    @Given("the planner answers with this result")
+    fun plannerAnswer(result: String) { context.options["PLANNER_RESULT"] = result }
+
+    @Given("the validator answers with this result")
+    fun validatorAnswer(result: String) { context.options["VALIDATOR_RESULT"] = result }
+
+    @Then("the factory reports an unreadable planner result")
+    fun unreadablePlanner() {
+        assertTrue(context.exitCode != 0 && "could not read the planner's result" in context.output, context.output)
+    }
+
     @Given("the validator returns a distinct finding on every attempt")
     fun distinctFindings() {
         context.options["VALIDATION"] = "never"
@@ -37,20 +48,22 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
         assertEquals(0, context.exitCode, context.output)
     }
 
-    @Then("the resumed doer receives the final finding from review {int}")
+    @Then("the resumed work addresses the final finding from review {int}")
     fun resumedFinding(review: Int) {
-        val prompt = context.prompts("doer").drop(doerCallsBeforeResume).first()
-        val findings = Json.parseToJsonElement(prompt.substringAfter("Findings:\n")).jsonArray
-        assertTrue(JsonPrimitive(finding(review)) in findings, "The resumed doer lost the final review:\n$prompt")
+        val call = context.machineCalls("doer").drop(doerCallsBeforeResume).first()
+        val plan = call.getValue("plan_before").jsonPrimitive.content
+        assertTrue("  - [ ] ${finding(review)}" in plan, "The resumed task lost the final review:\n$plan")
+        val product = context.git("show", "HEAD:./alpha.txt")
+        assertTrue("Resolved: ${finding(review)}" in product, "The resumed work did not address the finding:\n$product")
+        assertTrue("  - [x] ${finding(review)}" in context.plan.readText(), context.plan.readText())
     }
 
     @Then("the next task starts without findings")
     fun nextTask() {
         assertEquals(0, context.exitCode, context.output)
-        val prompt = context.prompts("doer").last()
-        val findings = Json.parseToJsonElement(prompt.substringAfter("Findings:\n")).jsonArray
-        assertEquals(JsonArray(emptyList()), findings, "Feedback from the completed task leaked into the next task")
         assertTrue(File(context.target, "beta.txt").isFile, "The factory did not advance to the next task")
+        assertEquals("Work for beta", context.git("show", "HEAD:./beta.txt"),
+            "Feedback from the completed task leaked into the next task")
     }
 
     @Then("the target has no uncommitted retry state")

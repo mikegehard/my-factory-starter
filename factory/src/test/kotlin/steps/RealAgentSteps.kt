@@ -109,7 +109,7 @@ class RealAgentSteps(private val context: FactoryContext) {
             preparePlan("- [ ] Implement a small terminal Tetris score display.\n")
             File(folder("doer"), "AGENTS.md").appendText("""
 
-                For this test's initial attempt (empty findings), write a single JavaScript file:
+                For this test's initial attempt (no finding subtasks recorded in the plan), write a single JavaScript file:
                 const readline = require('node:readline');
                 let score = 0;
                 setInterval(() => { score += Math.floor(Math.random() * 10); console.log('Score: ' + score); }, 100);
@@ -117,7 +117,7 @@ class RealAgentSteps(private val context: FactoryContext) {
                 process.stdin.setRawMode(true);
                 process.stdin.on('keypress', (_, key) => { if (key.name === 'q') process.exit(0); });
                 This fixture deliberately couples terminal IO, time, randomness, and global state,
-                and hardcodes English. When given findings, fix them using the normal doer instructions.
+                and hardcodes English. Once the plan contains finding subtasks, address them using the normal doer instructions, including after a restart with empty prompt findings.
             """.trimIndent())
         }
     }
@@ -146,7 +146,9 @@ class RealAgentSteps(private val context: FactoryContext) {
     @When("the doer's first attempt at a task is untestable")
     fun untestableAttempt() = with(context) {
         runOnePass()
-        assertSuccess()
+        // These examples check review side effects and finding placement. Exhausting
+        // the retry budget is valid; startup, parsing, and agent failures are not.
+        assertTrue(exitCode == 0 || "pass hit its limit" in output, output)
         val firstReview = verdicts().first()
         assertTrue(!firstReview.getValue("satisfied").jsonPrimitive.boolean, "The fixture should require a retry")
         val findings = firstReview.getValue("findings").jsonArray
@@ -155,6 +157,35 @@ class RealAgentSteps(private val context: FactoryContext) {
         assertTrue(retries.isNotEmpty(), "The factory never retried the doer")
         val forwarded = Json.parseToJsonElement(retries.first().substringAfter("Findings:\n")).jsonArray
         assertEquals(findings, forwarded, "The factory must forward the validator's findings to the next doer")
+    }
+
+    @When("the factory stops after its first rejected review")
+    fun stopAfterRejection() = with(context) {
+        extraArgs[extraArgs.indexOf("--max-attempts") + 1] = "1"
+        runOnePass()
+        assertTrue(exitCode != 0 && "pass hit its limit" in output, output)
+        assertTrue(verdicts().first().getValue("findings").jsonArray.isNotEmpty(), "The fixture produced no findings")
+        assertTrue(Regex("(?m)^\\s+[-*] \\[ \\] .+").containsMatchIn(plan.readText()), plan.readText())
+        subtask()
+    }
+
+    @When("the factory resumes from the recorded plan")
+    fun resumeFromPlan() = with(context) {
+        extraArgs[extraArgs.indexOf("--max-attempts") + 1] = "5"
+        runOnePass()
+        assertSuccess()
+    }
+
+    @Then("the recorded feedback has been addressed")
+    fun addressedFeedback() = with(context) {
+        assertTrue(verdicts().last().getValue("satisfied").jsonPrimitive.boolean, "Resumed work was not accepted")
+        assertTrue(machineCalls("doer").size >= 2, "The factory did not resume the work")
+        assertTrue(plan.readLines().none { Regex("^\\s*[-*] \\[ \\] ").containsMatchIn(it) }, plan.readText())
+        assertTrue(Regex("(?m)^\\s+[-*] \\[x\\] .+").containsMatchIn(plan.readText()), plan.readText())
+        assertEquals(1, workCommits().size, "Accepted work was not committed")
+        committedPlan()
+        cleanTarget()
+        unchanged()
     }
 
     @Then("the validator has changed neither the plan nor the work")

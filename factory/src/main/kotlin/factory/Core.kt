@@ -13,16 +13,31 @@ internal data class Options(
     val all: Boolean,
     val maxAttempts: Int
 )
-internal data class ValidationResult(val satisfied: Boolean, val findings: JsonArray)
+internal sealed interface ValidationResult {
+    data object Satisfied : ValidationResult
+    data class Rejected(val findings: JsonArray) : ValidationResult
+}
 internal sealed interface PlannerEvent {
     data object InspectPlan : PlannerEvent
     data class WorkRejected(val findings: JsonArray) : PlannerEvent
     data object WorkAccepted : PlannerEvent
 }
-internal enum class PlannerAction(val value: String) {
-    PlanCreated("plan-created"), DoTask("do-task"), Stop("stop")
+internal sealed interface PlannerResult {
+    val isComplete: Boolean get() = this == PlanComplete
+
+    data object PlanCreated : PlannerResult
+    data object WorkRemaining : PlannerResult
+    data object PlanComplete : PlannerResult
 }
-internal data class PlannerResult(val json: String, val complete: Boolean, val action: PlannerAction)
+
+internal fun PlannerResult.toJson(): JsonObject = kotlinx.serialization.json.buildJsonObject {
+    put("complete", JsonPrimitive(this@toJson.isComplete))
+    put("action", JsonPrimitive(when (this@toJson) {
+        PlannerResult.PlanCreated -> "plan-created"
+        PlannerResult.WorkRemaining -> "do-task"
+        PlannerResult.PlanComplete -> "stop"
+    }))
+}
 
 internal fun PlannerEvent.toJson(): JsonObject = kotlinx.serialization.json.buildJsonObject {
     when (val event = this@toJson) {
@@ -72,26 +87,32 @@ internal fun validatorPrompt(work: String): String = """
 
 internal fun parseValidationResult(answer: String): Result<ValidationResult> = runCatching {
     val error = "could not read the validator's result"
-    val result = requireNotNull(lastJsonLine(answer)?.value as? JsonObject) { error }
+    val result = requireNotNull(lastJsonLine(answer) as? JsonObject) { error }
     val satisfied = requireNotNull(booleanField(result, "satisfied")) { error }
     val findings = requireNotNull(result["findings"] as? JsonArray) { error }
-    ValidationResult(satisfied, findings)
+    if (satisfied) {
+        require(findings.isEmpty()) { error }
+        ValidationResult.Satisfied
+    } else ValidationResult.Rejected(findings)
 }
 
 internal fun parsePlannerResult(answer: String): Result<PlannerResult> = runCatching {
     val error = "could not read the planner's result"
     val result = requireNotNull(lastJsonLine(answer)) { error }
-    val complete = requireNotNull(booleanField(result.value, "complete")) { error }
-    val actionValue = ((result.value as? JsonObject)?.get("action") as? JsonPrimitive)?.content
-    val action = requireNotNull(PlannerAction.entries.find { it.value == actionValue }) { error }
-    require(complete == (action == PlannerAction.Stop)) { error }
-    PlannerResult(result.text, complete, action)
+    val complete = requireNotNull(booleanField(result, "complete")) { error }
+    val action = ((result as? JsonObject)?.get("action") as? JsonPrimitive)?.content
+    val outcome = when (action) {
+        "plan-created" -> PlannerResult.PlanCreated
+        "do-task" -> PlannerResult.WorkRemaining
+        "stop" -> PlannerResult.PlanComplete
+        else -> throw IllegalArgumentException(error)
+    }
+    require(complete == outcome.isComplete) { error }
+    outcome
 }
 
-private data class JsonLine(val text: String, val value: JsonElement)
-
-private fun lastJsonLine(answer: String): JsonLine? = answer.lineSequence().mapNotNull { line ->
-    runCatching { Json.parseToJsonElement(line) }.getOrNull()?.let { JsonLine(line, it) }
+private fun lastJsonLine(answer: String): JsonElement? = answer.lineSequence().mapNotNull { line ->
+    runCatching { Json.parseToJsonElement(line) }.getOrNull()
 }.lastOrNull()
 
 private fun booleanField(value: JsonElement, field: String): Boolean? = ((value as? JsonObject)?.get(field) as? JsonPrimitive)

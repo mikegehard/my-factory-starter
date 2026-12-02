@@ -9,6 +9,56 @@ Feature: Factory review regressions
     And the doer does the next task in the plan
     And a plan with three tasks, none of them done
 
+  Scenario Outline: Invalid planner outcomes cannot drive the workflow
+    Given the planner answers with this result
+      """
+      <result>
+      """
+    When the factory runs one pass
+    Then the factory reports an unreadable planner result
+    And the doer has not been called
+    And there are no new commits
+
+    Examples:
+      | result                                    |
+      | {"complete":false,"action":"stop"}        |
+      | {"complete":true,"action":"do-task"}      |
+      | {"complete":true,"action":"plan-created"} |
+      | {"complete":false,"action":"unknown"}     |
+      | {"complete":false}                        |
+      | {"action":"do-task"}                      |
+
+  Scenario Outline: Invalid validator outcomes cannot approve the work
+    Given the validator answers with this result
+      """
+      <result>
+      """
+    When the factory runs one pass
+    Then it reports that it could not read the validator's result
+    And the doer has been called once
+    And there are no new commits
+
+    Examples:
+      | result                                          |
+      | {"satisfied":true,"findings":["Still broken"]}    |
+      | {"satisfied":true}                               |
+      | {"satisfied":false,"findings":"Still broken"}     |
+      | {"satisfied":"true","findings":[]}               |
+      | {"findings":[]}                                  |
+      | {"satisfied":false,"findings":null}               |
+
+  Scenario: Rejection with empty findings still leaves the task unfinished
+    Given the validator answers with this result
+      """
+      {"satisfied":false,"findings":[]}
+      """
+    And the attempt limit is 1
+    When the factory runs one pass
+    Then it reports that the pass hit its limit
+    And the plan still has those three tasks
+    And the plan shows every task as not done
+    And there are no new commits
+
   Scenario Outline: The final review remains visible when attempts run out
     Given the validator returns a distinct finding on every attempt
     And the attempt limit is <limit>
@@ -27,7 +77,7 @@ Feature: Factory review regressions
     When the factory runs one pass
     Then it reports that the pass hit its limit
     When the validator is satisfied and the factory resumes
-    Then the resumed doer receives the final finding from review 1
+    Then the resumed work addresses the final finding from review 1
 
   Scenario: Pi receives an explicit provider and model
     Given pi is configured with provider "openai" and model "example-model"
@@ -40,7 +90,7 @@ Feature: Factory review regressions
     When the factory runs one pass
     Then it reports that the pass hit its limit
     When the validator is satisfied and the factory resumes
-    Then the resumed doer receives the final finding from review 1
+    Then the resumed work addresses the final finding from review 1
     When the factory runs one pass
     Then the next task starts without findings
     And the target has no uncommitted retry state
