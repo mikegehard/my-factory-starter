@@ -6,3 +6,7 @@
 
 # The reference factory binary that bin/get-reference-factory downloads.
 bin/reference-factory
+
+# IDE files
+.devcontainer/devcontainer-lock.json
+.vscode/
