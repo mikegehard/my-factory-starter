@@ -1,0 +1,108 @@
+package steps
+
+import io.cucumber.java.en.Given
+import io.cucumber.java.en.Then
+import io.cucumber.java.en.When
+import java.io.File
+import kotlinx.serialization.json.*
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class ReviewRegressionSteps(private val context: FactoryContext) {
+    private var doerCallsBeforeResume = 0
+
+    @Given("the validator returns a distinct finding on every attempt")
+    fun distinctFindings() {
+        context.options["VALIDATION"] = "never"
+        context.options["VALIDATOR_FINDINGS"] = """["Inject the clock before testing"]"""
+        context.options["NUMBER_FINDINGS"] = "yes"
+    }
+
+    @Given("the attempt limit is {int}")
+    fun limit(attempts: Int) { context.extraArgs.addAll(listOf("--max-attempts", attempts.toString())) }
+
+    private fun finding(review: Int) = "Inject the clock before testing (review $review)"
+
+    @Then("the final finding from review {int} is reported")
+    fun finalFinding(review: Int) {
+        assertTrue(finding(review) in context.output,
+            "The operator needs the final review to understand why the pass stopped.\n${context.output}")
+    }
+
+    @When("the validator is satisfied and the factory resumes")
+    fun resume() {
+        doerCallsBeforeResume = context.machineCalls("doer").size
+        context.options["VALIDATION"] = "always"
+        context.runOnePass()
+        assertEquals(0, context.exitCode, context.output)
+    }
+
+    @Then("the resumed doer receives the final finding from review {int}")
+    fun resumedFinding(review: Int) {
+        val prompt = context.prompts("doer").drop(doerCallsBeforeResume).first()
+        val findings = Json.parseToJsonElement(prompt.substringAfter("Findings:\n")).jsonArray
+        assertTrue(JsonPrimitive(finding(review)) in findings, "The resumed doer lost the final review:\n$prompt")
+    }
+
+    @Then("the next task starts without findings")
+    fun nextTask() {
+        assertEquals(0, context.exitCode, context.output)
+        val prompt = context.prompts("doer").last()
+        val findings = Json.parseToJsonElement(prompt.substringAfter("Findings:\n")).jsonArray
+        assertEquals(JsonArray(emptyList()), findings, "Feedback from the completed task leaked into the next task")
+        assertTrue(File(context.target, "beta.txt").isFile, "The factory did not advance to the next task")
+    }
+
+    @Then("the target has no uncommitted retry state")
+    fun cleanTarget() { context.cleanTarget() }
+
+    private fun configurePi(provider: String, model: String?) {
+        for (role in listOf("planner", "doer", "validator")) {
+            File(context.workspace, "factory/machines/$role/machine.json").writeText(buildJsonObject {
+                put("harness", "pi")
+                put("provider", provider)
+                model?.let { put("model", it) }
+            }.toString())
+        }
+    }
+
+    @Given("pi is configured with provider {string} and model {string}")
+    fun providerAndModel(provider: String, model: String) { configurePi(provider, model) }
+
+    @Given("pi is configured with provider {string} without a model")
+    fun providerOnly(provider: String) { configurePi(provider, null) }
+
+    private fun calls() = listOf("planner", "doer", "validator").flatMap { context.machineCalls(it) }
+
+    private fun argument(call: JsonObject, flag: String): String? {
+        val args = call.getValue("args").jsonArray.map { it.jsonPrimitive.content }
+        val index = args.indexOf(flag)
+        return if (index < 0) null else args.getOrNull(index + 1)
+    }
+
+    @Then("every pi call selects provider {string} and model {string}")
+    fun configuredSelection(provider: String, model: String) {
+        assertEquals(0, context.exitCode, context.output)
+        for (role in listOf("planner", "doer", "validator")) {
+            val calls = context.machineCalls(role)
+            assertTrue(calls.isNotEmpty(), "$role was never called")
+            calls.forEach {
+                assertEquals(provider, argument(it, "--provider"))
+                assertEquals(model, argument(it, "--model"))
+            }
+        }
+    }
+
+    @Then("pi selects provider {string} or the factory reports an unsupported configuration")
+    fun providerNotIgnored(provider: String) {
+        val calls = calls()
+        // Pi requires --provider and --model together. Rejecting incomplete configuration
+        // before invoking agents is also valid; silently falling back is not.
+        val rejected = context.exitCode != 0 && calls.isEmpty() &&
+            "provider" in context.output.lowercase() && "model" in context.output.lowercase()
+        val selected = context.exitCode == 0 && calls.isNotEmpty() &&
+            calls.all { argument(it, "--provider") == provider }
+        assertTrue(rejected || selected,
+            "Provider $provider was silently ignored. Calls: $calls\nOutput:\n${context.output}")
+    }
+}

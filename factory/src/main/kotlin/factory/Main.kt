@@ -2,6 +2,8 @@ package factory
 
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlin.system.exitProcess
 
@@ -13,27 +15,37 @@ fun main(args: Array<String>) {
     machines.values.forEach { it.checkLogin() }
     prepareTarget(target)
     val plan = File(target, ".factory/plan.md")
+    val pendingFindings = findingsFile(target)
 
-    fun planner(completed: Boolean): PlannerResult {
-        val answer = callAgent(target, machines.getValue("planner"), plannerPrompt(seed.path, plan.path, completed))
+    fun planner(workCommitted: Boolean): PlannerResult {
+        val answer = callAgent(target, machines.getValue("planner"), plannerPrompt(seed.path, plan.path, workCommitted))
         return parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
     }
 
     do {
         val hadPlan = plan.isFile
-        var status = planner(completed = false)
+        var status = planner(workCommitted = false)
+        if (!hadPlan || status.complete) pendingFindings.delete()
         if (hadPlan && !status.complete) {
-            var findings = JsonArray(emptyList())
+            var findings = if (pendingFindings.isFile) {
+                Json.parseToJsonElement(pendingFindings.readText()) as JsonArray
+            } else JsonArray(emptyList())
             for (attempt in 1..options.maxAttempts) {
                 callAgent(target, machines.getValue("doer"), doerPrompt(seed.path, plan.path, findings))
                 val answer = callAgent(target, machines.getValue("validator"), validatorPrompt(currentWork(target)))
                 val verdict = parseValidationResult(answer).getOrElse { fail(it.message.orEmpty()) }
-                if (verdict.satisfied) break
-                if (attempt == options.maxAttempts) fail("pass hit its limit (${options.maxAttempts} attempts)")
+                if (verdict.satisfied) {
+                    pendingFindings.delete()
+                    break
+                }
                 findings = verdict.findings
+                pendingFindings.parentFile.mkdirs()
+                pendingFindings.writeText(findings.toString())
+                System.err.println("Validator findings: $findings")
+                if (attempt == options.maxAttempts) fail("pass hit its limit (${options.maxAttempts} attempts)")
             }
             commitTarget(target)
-            status = planner(completed = true)
+            status = planner(workCommitted = true)
         }
         commitTarget(target)
         println(status.json)
@@ -42,6 +54,14 @@ fun main(args: Array<String>) {
             break
         }
     } while (options.all)
+}
+
+private fun findingsFile(target: File): File {
+    // Targets may share a repository. Keep their retry state separate and out of work commits.
+    val gitDirectory = checkedGit(target, "rev-parse", "--absolute-git-dir").trim()
+    val targetId = MessageDigest.getInstance("SHA-256").digest(target.path.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    return File(gitDirectory, "factory/$targetId.findings.json")
 }
 
 private fun currentWork(target: File): String {
@@ -84,7 +104,12 @@ private fun loadMachine(name: String): Machine {
     val config = kotlinx.serialization.json.Json.parseToJsonElement(File(folder, "machine.json").readText())
         as kotlinx.serialization.json.JsonObject
     fun field(key: String) = (config[key] as? kotlinx.serialization.json.JsonPrimitive)?.content
-    return Machine(name, folder, field("harness") ?: "pi", field("model"), field("provider") ?: "anthropic")
+    val harness = field("harness") ?: "pi"
+    val model = field("model")?.takeIf { it.isNotBlank() }
+    if (harness == "pi" && field("provider") != null && model == null) {
+        fail("$name: pi provider configuration requires a model in machine.json")
+    }
+    return Machine(name, folder, harness, model, field("provider") ?: "anthropic")
 }
 
 private fun callAgent(target: File, machine: Machine, prompt: String): String {

@@ -30,11 +30,11 @@ internal fun parseOptions(args: List<String>): Result<Options> = runCatching {
     )
 }
 
-internal fun plannerPrompt(seedPath: String, planPath: String, completed: Boolean): String = """
+internal fun plannerPrompt(seedPath: String, planPath: String, workCommitted: Boolean): String = """
     Machine: planner
-    Phase: ${if (completed) "complete" else "prepare"}
+    Phase: ${if (workCommitted) "complete" else "prepare"}
     Read the seed at $seedPath. Keep your plan at $planPath.
-    Current task work committed: $completed
+    Current task work committed: $workCommitted
     End with one line of JSON containing the boolean field "complete": true only when no task remains.
 """.trimIndent()
 

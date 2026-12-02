@@ -145,17 +145,16 @@ class RealAgentSteps(private val context: FactoryContext) {
 
     @When("the doer's first attempt at a task is untestable")
     fun untestableAttempt() = with(context) {
-        // Run the real doer and validator separately so their effects can be inspected
-        // before the factory's next doer retry changes the files.
-        val prompt = "Machine: doer\nRead the seed at ${seed.path} and plan at ${plan.path}.\nFindings:\n[]"
-        callMachine("doer", prompt)
-        val changed = git("diff", "HEAD", "--", ".") + target.walkTopDown().filter {
-            it.isFile && it.extension == "js"
-        }.joinToString("\n") { it.relativeTo(target).path + "\n" + it.readText() }
-        callMachine("validator", "Machine: validator\nEnd with one line of JSON with boolean satisfied and array findings.\nCurrent task's changes:\n$changed")
-        findingsAbout("testability")
-        val findings = verdicts().last().getValue("findings")
-        callMachine("doer", "Machine: doer\nRead the seed at ${seed.path} and plan at ${plan.path}.\nFindings:\n$findings")
+        runOnePass()
+        assertSuccess()
+        val firstReview = verdicts().first()
+        assertTrue(!firstReview.getValue("satisfied").jsonPrimitive.boolean, "The fixture should require a retry")
+        val findings = firstReview.getValue("findings").jsonArray
+        assertTrue(findings.isNotEmpty(), "The fixture produced no findings")
+        val retries = prompts("doer").drop(1)
+        assertTrue(retries.isNotEmpty(), "The factory never retried the doer")
+        val forwarded = Json.parseToJsonElement(retries.first().substringAfter("Findings:\n")).jsonArray
+        assertEquals(findings, forwarded, "The factory must forward the validator's findings to the next doer")
     }
 
     @Then("the validator has changed neither the plan nor the work")
@@ -170,7 +169,7 @@ class RealAgentSteps(private val context: FactoryContext) {
         val text = plan.readText()
         assertTrue(Regex("(?m)^\\s+[-*] \\[.\\] .+").containsMatchIn(text), text)
         judge("Does this plan record each of these validator findings as a subtask under the original task? " +
-            "Findings:\n${verdicts().last().getValue("findings")}\nPlan:\n$text")
+            "Findings:\n${verdicts().flatMap { it.getValue("findings").jsonArray }}\nPlan:\n$text")
     }
 
     @Then("the plan has no new task")
@@ -178,17 +177,6 @@ class RealAgentSteps(private val context: FactoryContext) {
         val tasks = context.plan.readLines().filter { Regex("^[-*] \\[.\\] ").containsMatchIn(it) }
         assertEquals(1, tasks.size, context.plan.readText())
         assertTrue(tasks.single().contains("Implement a small terminal Tetris score display."), context.plan.readText())
-    }
-
-    private fun callMachine(name: String, prompt: String): String = with(context) {
-        val config = Json.parseToJsonElement(File(folder(name), "machine.json").readText()).jsonObject
-        val args = mutableListOf(File(workspace, "agents/pi").path, "-p", "--no-session", "--no-context-files",
-            "--append-system-prompt", File(folder(name), "AGENTS.md").path)
-        config["model"]?.let { args.addAll(listOf("--model", it.jsonPrimitive.content)) }
-        config["provider"]?.let { args.addAll(listOf("--provider", it.jsonPrimitive.content)) }
-        args.add(prompt)
-        run(args, target, options + mapOf("PI_CODING_AGENT_DIR" to folder(name).path,
-            "AGENT_CALLS" to File(workspace, "agent-calls").path))
     }
 
     private fun judge(question: String) = with(context) {

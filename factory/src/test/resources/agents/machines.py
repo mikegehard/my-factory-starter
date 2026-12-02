@@ -72,4 +72,7 @@ else:
     if os.environ.get('AGENT_CHAT'):
         print('{"satisfied": false, "findings": ["obsolete finding"]}')
         print(os.environ['AGENT_CHAT'])
-    result(satisfied=satisfied, findings=[] if satisfied else ['Clock cannot be controlled in tests.'])
+    findings = json.loads(os.environ.get('VALIDATOR_FINDINGS', '["Clock cannot be controlled in tests."]'))
+    if os.environ.get('NUMBER_FINDINGS') == 'yes':
+        findings = [f'{finding} (review {count + 1})' for finding in findings]
+    result(satisfied=satisfied, findings=[] if satisfied else findings)

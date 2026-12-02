@@ -39,14 +39,20 @@ Only the selected target's files are staged and committed.
 
 The default is at most three attempts per task. If validation remains
 unsatisfied, the factory exits with an error and leaves the work available
-without committing it. To change the limit or the validator lens:
+without committing it. It prints the rejected findings and saves them in
+Git's local metadata, separately for each target. Rerunning the same target
+gives the doer those findings; validation success clears them before the next
+task. This retry state is never included in work commits.
+To change the attempt limit:
 
 ```sh
-bin/factory --seed tetris/spec.md --target tetris/tetris-002 --max-attempts 5 --lens testability --all
+bin/factory --seed tetris/spec.md --target tetris/tetris-002 --max-attempts 5 --all
 ```
 
-All three machines run `pi -p` by default. `--harness /path/to/command`
-chooses a compatible command for the run. Each call receives its machine
+All three machines run `pi -p` by default. Each machine's
+`machines/<name>/machine.json` chooses its harness, provider, and model.
+When naming a Pi provider explicitly, also supply a model; incomplete
+configuration is rejected before any machine runs. Each call receives its machine
 role and instructions in the prompt. The factory reads the last JSON line
 from the planner (`complete`) and validator (`satisfied`, `findings`). It
 never reads the plan. Prompts, argument parsing, and result parsing are pure
