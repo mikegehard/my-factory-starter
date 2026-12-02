@@ -17,36 +17,36 @@ fun main(args: Array<String>) {
     val plan = File(target, ".factory/plan.md")
     val pendingFindings = findingsFile(target)
 
-    fun planner(workCommitted: Boolean): PlannerResult {
-        val answer = callAgent(target, machines.getValue("planner"), plannerPrompt(seed.path, plan.path, workCommitted))
+    fun planner(event: PlannerEvent): PlannerResult {
+        val answer = callAgent(target, machines.getValue("planner"), plannerPrompt(seed.path, plan.path, event))
         return parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
     }
 
     do {
-        val hadPlan = plan.isFile
-        var status = planner(workCommitted = false)
-        if (!hadPlan || status.complete) pendingFindings.delete()
-        if (hadPlan && !status.complete) {
-            var findings = if (pendingFindings.isFile) {
-                Json.parseToJsonElement(pendingFindings.readText()) as JsonArray
-            } else JsonArray(emptyList())
+        var event: PlannerEvent = if (pendingFindings.isFile) {
+            PlannerEvent.WorkRejected(Json.parseToJsonElement(pendingFindings.readText()) as JsonArray)
+        } else PlannerEvent.InspectPlan
+        var status = planner(event)
+        if (status.action == PlannerAction.DoTask) {
             for (attempt in 1..options.maxAttempts) {
+                val findings = (event as? PlannerEvent.WorkRejected)?.findings ?: JsonArray(emptyList())
                 callAgent(target, machines.getValue("doer"), doerPrompt(seed.path, plan.path, findings))
                 val answer = callAgent(target, machines.getValue("validator"), validatorPrompt(currentWork(target)))
                 val verdict = parseValidationResult(answer).getOrElse { fail(it.message.orEmpty()) }
                 if (verdict.satisfied) {
+                    commitTarget(target)
+                    status = planner(PlannerEvent.WorkAccepted)
                     pendingFindings.delete()
                     break
                 }
-                findings = verdict.findings
+                event = PlannerEvent.WorkRejected(verdict.findings)
                 pendingFindings.parentFile.mkdirs()
-                pendingFindings.writeText(findings.toString())
-                System.err.println("Validator findings: $findings")
+                pendingFindings.writeText(verdict.findings.toString())
+                System.err.println("Validator findings: ${verdict.findings}")
+                status = planner(event)
                 if (attempt == options.maxAttempts) fail("pass hit its limit (${options.maxAttempts} attempts)")
             }
-            commitTarget(target)
-            status = planner(workCommitted = true)
-        }
+        } else pendingFindings.delete()
         commitTarget(target)
         println(status.json)
         if (status.complete) {

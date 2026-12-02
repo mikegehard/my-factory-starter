@@ -56,6 +56,41 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
     @Then("the target has no uncommitted retry state")
     fun cleanTarget() { context.cleanTarget() }
 
+    private fun event(call: JsonObject) = Json.parseToJsonElement(
+        call.getValue("prompt").jsonPrimitive.content.substringAfter("Event: ").lineSequence().first()
+    ).jsonObject
+
+    @Then("the planner receives inspection, rejection, and acceptance in order")
+    fun plannerEvents() {
+        assertEquals(0, context.exitCode, context.output)
+        val calls = File(context.workspace, "agent-calls").readLines().map { Json.parseToJsonElement(it).jsonObject }
+        assertEquals(listOf("planner", "doer", "validator", "planner", "doer", "validator", "planner"),
+            calls.map { it.getValue("role").jsonPrimitive.content })
+        val events = context.machineCalls("planner").map { event(it) }
+        assertEquals(listOf("InspectPlan", "WorkRejected", "WorkAccepted"),
+            events.map { it.getValue("type").jsonPrimitive.content })
+        assertEquals(JsonArray(listOf(JsonPrimitive("Clock cannot be controlled in tests."))),
+            events[1].getValue("findings"))
+        val retry = context.machineCalls("doer")[1].getValue("plan_before").jsonPrimitive.content
+        assertTrue("  - [ ] Clock cannot be controlled in tests." in retry, retry)
+        assertTrue("  - [x] Clock cannot be controlled in tests." in context.plan.readText())
+    }
+
+    @Then("only the planner changes the plan")
+    fun plannerOwnsPlan() {
+        assertTrue(context.machineCalls("planner").any { it["plan_before"] != it["plan_after"] })
+        for (role in listOf("doer", "validator")) {
+            val calls = context.machineCalls(role)
+            assertTrue(calls.isNotEmpty(), "$role was never called")
+            calls.forEach { assertEquals(it["plan_before"], it["plan_after"], "$role edited the plan") }
+        }
+    }
+
+    @Then("the last finding is an unfinished subtask in the plan")
+    fun pendingSubtask() {
+        assertTrue("- [ ] alpha\n  - [ ] ${finding(1)}" in context.plan.readText(), context.plan.readText())
+    }
+
     private fun configurePi(provider: String, model: String?) {
         for (role in listOf("planner", "doer", "validator")) {
             File(context.workspace, "factory/machines/$role/machine.json").writeText(buildJsonObject {

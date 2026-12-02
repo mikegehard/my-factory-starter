@@ -14,7 +14,26 @@ internal data class Options(
     val maxAttempts: Int
 )
 internal data class ValidationResult(val satisfied: Boolean, val findings: JsonArray)
-internal data class PlannerResult(val json: String, val complete: Boolean)
+internal sealed interface PlannerEvent {
+    data object InspectPlan : PlannerEvent
+    data class WorkRejected(val findings: JsonArray) : PlannerEvent
+    data object WorkAccepted : PlannerEvent
+}
+internal enum class PlannerAction(val value: String) {
+    PlanCreated("plan-created"), DoTask("do-task"), Stop("stop")
+}
+internal data class PlannerResult(val json: String, val complete: Boolean, val action: PlannerAction)
+
+internal fun PlannerEvent.toJson(): JsonObject = kotlinx.serialization.json.buildJsonObject {
+    when (val event = this@toJson) {
+        PlannerEvent.InspectPlan -> put("type", JsonPrimitive("InspectPlan"))
+        is PlannerEvent.WorkRejected -> {
+            put("type", JsonPrimitive("WorkRejected"))
+            put("findings", event.findings)
+        }
+        PlannerEvent.WorkAccepted -> put("type", JsonPrimitive("WorkAccepted"))
+    }
+}
 
 internal fun parseOptions(args: List<String>): Result<Options> = runCatching {
     fun option(name: String): String? = args.indexOf(name).takeIf { it >= 0 }
@@ -30,12 +49,11 @@ internal fun parseOptions(args: List<String>): Result<Options> = runCatching {
     )
 }
 
-internal fun plannerPrompt(seedPath: String, planPath: String, workCommitted: Boolean): String = """
+internal fun plannerPrompt(seedPath: String, planPath: String, event: PlannerEvent): String = """
     Machine: planner
-    Phase: ${if (workCommitted) "complete" else "prepare"}
+    Event: ${event.toJson()}
     Read the seed at $seedPath. Keep your plan at $planPath.
-    Current task work committed: $workCommitted
-    End with one line of JSON containing the boolean field "complete": true only when no task remains.
+    End with one line of JSON containing boolean "complete" and "action": "plan-created", "do-task", or "stop".
 """.trimIndent()
 
 internal fun doerPrompt(seedPath: String, planPath: String, findings: JsonArray): String = """
@@ -64,7 +82,10 @@ internal fun parsePlannerResult(answer: String): Result<PlannerResult> = runCatc
     val error = "could not read the planner's result"
     val result = requireNotNull(lastJsonLine(answer)) { error }
     val complete = requireNotNull(booleanField(result.value, "complete")) { error }
-    PlannerResult(result.text, complete)
+    val actionValue = ((result.value as? JsonObject)?.get("action") as? JsonPrimitive)?.content
+    val action = requireNotNull(PlannerAction.entries.find { it.value == actionValue }) { error }
+    require(complete == (action == PlannerAction.Stop)) { error }
+    PlannerResult(result.text, complete, action)
 }
 
 private data class JsonLine(val text: String, val value: JsonElement)

@@ -49,3 +49,17 @@ Feature: Factory review regressions
     Given pi is configured with provider "openai" without a model
     When the factory runs one pass
     Then pi selects provider "openai" or the factory reports an unsupported configuration
+
+  Scenario: The planner owns plan changes across rejected and accepted work
+    Given the validator is not satisfied the first time
+    When the factory runs one pass
+    Then the planner receives inspection, rejection, and acceptance in order
+    And only the planner changes the plan
+
+  Scenario: Rejection is recorded even when the pass cannot retry
+    Given the validator returns a distinct finding on every attempt
+    And the attempt limit is 1
+    When the factory runs one pass
+    Then it reports that the pass hit its limit
+    And the last finding is an unfinished subtask in the plan
+    And only the planner changes the plan

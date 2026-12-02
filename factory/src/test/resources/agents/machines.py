@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """External machines for the homework examples; never part of the factory."""
+import atexit
 import json
 import os
 from pathlib import Path
@@ -17,10 +18,15 @@ assert '--provider' not in sys.argv or '--model' in sys.argv
 assert '--no-context-files' in sys.argv and '--no-session' in sys.argv
 assert Path(sys.argv[sys.argv.index('--append-system-prompt') + 1]) == folder / 'AGENTS.md'
 instructions = Path(sys.argv[sys.argv.index('--append-system-prompt') + 1]).read_text()
-with log.open('a') as stream:
-    stream.write(json.dumps({'role': role, 'harness': Path(sys.argv[0]).name, 'prompt': prompt, 'instructions': instructions, 'config': str(folder), 'login': (folder / 'auth.json').exists(), 'api_key': bool(os.environ.get('ANTHROPIC_API_KEY')), 'args': sys.argv[1:]}) + '\n')
-
 plan = Path('.factory/plan.md')
+call = {'role': role, 'harness': Path(sys.argv[0]).name, 'prompt': prompt, 'instructions': instructions, 'config': str(folder), 'login': (folder / 'auth.json').exists(), 'api_key': bool(os.environ.get('ANTHROPIC_API_KEY')), 'args': sys.argv[1:], 'plan_before': plan.read_text() if plan.exists() else None}
+
+def record_call():
+    call['plan_after'] = plan.read_text() if plan.exists() else None
+    with log.open('a') as stream:
+        stream.write(json.dumps(call) + '\n')
+
+atexit.register(record_call)
 prose = os.environ.get('PROSE_PLAN') == 'yes'
 
 def pending():
@@ -33,10 +39,12 @@ def result(**fields):
     print(json.dumps(fields))
 
 if role == 'planner':
-    if not plan.exists():
+    event = json.loads(prompt.split('Event: ', 1)[1].splitlines()[0])
+    created = not plan.exists()
+    if created:
         plan.parent.mkdir(parents=True, exist_ok=True)
         plan.write_text('alpha is waiting; beta is waiting.\n' if prose else '- [ ] alpha\n- [ ] beta\n')
-    elif 'Phase: complete' in prompt:
+    elif event['type'] == 'WorkAccepted':
         task = pending()[0]
         product = os.environ.get('PRODUCT_FILE', f'{task}.txt')
         committed = subprocess.run(['git', 'show', f'HEAD:./{product}'], text=True, capture_output=True, check=True)
@@ -44,8 +52,24 @@ if role == 'planner':
         if prose:
             plan.write_text(plan.read_text().replace(f'{task} is waiting', f'{task} is finished'))
         else:
-            plan.write_text(plan.read_text().replace(f'- [ ] {task}', f'- [x] {task}', 1))
-    result(complete=not pending())
+            lines = plan.read_text().splitlines()
+            parent = lines.index(f'- [ ] {task}')
+            lines[parent] = f'- [x] {task}'
+            for index in range(parent + 1, len(lines)):
+                if lines[index].startswith('- ['): break
+                lines[index] = lines[index].replace('- [ ]', '- [x]', 1)
+            plan.write_text('\n'.join(lines) + '\n')
+    elif event['type'] == 'WorkRejected':
+        assert not prose, 'Feedback prose fixture is not configured'
+        task = pending()[0]
+        lines = plan.read_text().splitlines()
+        parent = lines.index(f'- [ ] {task}')
+        for finding in event['findings']:
+            if not any(line.strip()[6:] == finding for line in lines[parent + 1:] if line.startswith('  - [')):
+                lines.insert(parent + 1, f'  - [ ] {finding}')
+        plan.write_text('\n'.join(lines) + '\n')
+    complete = not pending()
+    result(complete=complete, action='stop' if complete else 'plan-created' if created else 'do-task')
 elif role == 'doer':
     assert os.environ.get('DOER_BEHAVIOR') == 'next'
     if os.environ.get('DOER_UNAVAILABLE') == 'yes':
@@ -53,15 +77,6 @@ elif role == 'doer':
     task = pending()[0]
     product = Path(os.environ.get('PRODUCT_FILE', f'{task}.txt'))
     product.write_text(f'Work for {task}\n')
-    findings = json.loads(prompt.split('Findings:\n', 1)[1]) if 'Findings:\n' in prompt else []
-    if findings:
-        lines = plan.read_text().splitlines()
-        parent = lines.index(f'- [ ] {task}')
-        for finding in findings:
-            subtask = f'  - [x] {finding}'
-            if subtask not in lines:
-                lines.insert(parent + 1, subtask)
-        plan.write_text('\n'.join(lines) + '\n')
     result(task=task)
 else:
     if os.environ.get('PROSE_ONLY') == 'yes':

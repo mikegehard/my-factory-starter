@@ -32,9 +32,12 @@ npm --prefix tetris/tetris-002 start
 
 A new target's first pass asks the planner to write its plan. Later passes
 ask the doer to do the next task, then ask the validator to review only the
-current task's changes. Rejected findings go back to the doer, which records
-them as subtasks and tries again. Accepted work is committed before the
-planner marks the task done. A further commit records that plan update.
+current task's changes. The planner alone edits the plan: it receives
+`InspectPlan`, `WorkRejected(findings)`, or `WorkAccepted`. It creates a
+missing plan, records rejected findings as unfinished subtasks, and marks
+the current task and its subtasks done after accepted work is committed.
+The doer implements the task and addresses findings without editing the plan.
+A further commit records the planner's completion update.
 Only the selected target's files are staged and committed.
 
 The default is at most three attempts per task. If validation remains
@@ -54,8 +57,11 @@ All three machines run `pi -p` by default. Each machine's
 When naming a Pi provider explicitly, also supply a model; incomplete
 configuration is rejected before any machine runs. Each call receives its machine
 role and instructions in the prompt. The factory reads the last JSON line
-from the planner (`complete`) and validator (`satisfied`, `findings`). It
-never reads the plan. Prompts, argument parsing, and result parsing are pure
+from the planner (`complete`, `action`) and validator (`satisfied`, `findings`).
+Planner actions are `plan-created` (finish the planning pass), `do-task`
+(run the current task), and `stop` (the plan is complete). The factory never
+reads the plan or checks whether it exists; the planner decides from the
+plan and the event. Prompts, argument parsing, and result parsing are pure
 functions in `Core.kt`; processes, files, and Git stay in `Main.kt`.
 
 The optional `@real-agent` scenarios still need step definitions for running
