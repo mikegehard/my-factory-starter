@@ -10,7 +10,6 @@ import kotlinx.serialization.json.booleanOrNull
 internal data class Options(
     val target: String,
     val seed: String,
-    val all: Boolean,
     val maxAttempts: Int
 )
 internal sealed interface ValidationResult {
@@ -57,7 +56,6 @@ internal fun parseOptions(args: List<String>): Result<Options> = runCatching {
     Options(
         target = requireNotNull(option("--target")) { "a target is required" },
         seed = requireNotNull(option("--seed")) { "there is no seed" },
-        all = "--all" in args,
         maxAttempts = option("--max-attempts")?.let {
             requireNotNull(it.toIntOrNull()?.takeIf { count -> count > 0 }) { "max-attempts must be a positive integer" }
         } ?: 3
@@ -79,16 +77,16 @@ internal fun doerPrompt(seedPath: String, planPath: String, findings: JsonArray)
     $findings
 """.trimIndent()
 
-internal fun validatorPrompt(work: String): String = """
+internal fun validatorPrompt(work: String, field: String = "satisfied"): String = """
     Machine: validator
-    End with one line of JSON with boolean "satisfied" and array "findings"; use an empty array when satisfied.
+    End with one line of JSON with boolean "$field" and array "findings"; use an empty array when $field is true.
     Current task's changes:
 """.trimIndent() + "\n$work"
 
-internal fun parseValidationResult(answer: String): Result<ValidationResult> = runCatching {
+internal fun parseValidationResult(answer: String, field: String = "satisfied"): Result<ValidationResult> = runCatching {
     val error = "could not read the validator's result"
     val result = requireNotNull(lastJsonLine(answer) as? JsonObject) { error }
-    val satisfied = requireNotNull(booleanField(result, "satisfied")) { error }
+    val satisfied = requireNotNull(booleanField(result, field)) { error }
     val findings = requireNotNull(result["findings"] as? JsonArray) { error }
     if (satisfied) {
         require(findings.isEmpty()) { error }
@@ -111,9 +109,9 @@ internal fun parsePlannerResult(answer: String): Result<PlannerResult> = runCatc
     outcome
 }
 
-private fun lastJsonLine(answer: String): JsonElement? = answer.lineSequence().mapNotNull { line ->
+internal fun lastJsonLine(answer: String): JsonElement? = answer.lineSequence().mapNotNull { line ->
     runCatching { Json.parseToJsonElement(line) }.getOrNull()
 }.lastOrNull()
 
-private fun booleanField(value: JsonElement, field: String): Boolean? = ((value as? JsonObject)?.get(field) as? JsonPrimitive)
+internal fun booleanField(value: JsonElement, field: String): Boolean? = ((value as? JsonObject)?.get(field) as? JsonPrimitive)
     ?.takeUnless { it.isString }?.booleanOrNull

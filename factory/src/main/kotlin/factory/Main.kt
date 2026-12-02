@@ -2,89 +2,100 @@ package factory
 
 import java.io.File
 import java.io.IOException
-import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.*
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    val home = factoryHome()
+    if ("--check-line" in args) {
+        runCatching { readAssemblyLine(home) }.getOrElse { fail(it.message.orEmpty()) }
+        println("assembly line accepted")
+        return
+    }
     val options = parseOptions(args.toList()).getOrElse { fail(it.message.orEmpty()) }
     val target = File(options.target).canonicalFile
     val seed = File(options.seed).canonicalFile.takeIf { it.isFile } ?: fail("there is no seed")
-    val machines = listOf("planner", "doer", "validator").associateWith { loadMachine(it) }
+    val line = runCatching { readAssemblyLine(home) }.getOrElse { fail(it.message.orEmpty()) }
+    val machines = line.machines.associateWith { loadMachine(it, line.folder) }
     machines.values.forEach { it.checkLogin() }
     prepareTarget(target)
-    do {
-        val result = runPass(target, seed, machines, options.maxAttempts)
-        println(result.toJson())
-        if (result.isComplete) {
-            println("factory stopped")
-            break
-        }
-    } while (options.all)
+    runAssemblyLine(target, seed, line, machines, options.maxAttempts)
+    println("factory stopped")
 }
 
-private fun runPass(target: File, seed: File, machines: Map<String, Machine>, maxAttempts: Int): PlannerResult {
-    val decision = preparePlan(target, seed, machines.getValue("planner"))
-
-    val result = when (decision) {
-        PlannerResult.WorkRemaining -> workUntilAccepted(target, seed, machines, maxAttempts)
-        PlannerResult.PlanCreated, PlannerResult.PlanComplete -> decision
-    }
-    commitTarget(target)
-    return result
-}
-
-private fun workUntilAccepted(
+private fun runAssemblyLine(
     target: File,
     seed: File,
+    line: AssemblyLine,
     machines: Map<String, Machine>,
     maxAttempts: Int
-): PlannerResult {
+) {
+    var node = line.next("start", JsonObject(emptyMap()))
     var findings = JsonArray(emptyList())
-    for (attempt in 1..maxAttempts) {
-        runDoer(target, seed, machines.getValue("doer"), findings)
-        val review = runValidator(target, machines.getValue("validator"))
+    var plannerEvent: PlannerEvent = PlannerEvent.InspectPlan
+    var attempts = 0
+    val plan = File(target, ".factory/plan.md")
 
-        when (review) {
-            ValidationResult.Satisfied -> {
-                commitTarget(target)
-                return recordAcceptedWork(target, seed, machines.getValue("planner"))
+    while (node != "finish") {
+        val machine = machines.getValue(node)
+        val fields = line.fields(node)
+        val result = when (node) {
+            "planner" -> {
+                val event = plannerEvent
+                val answer = callAgent(target, machine, plannerPrompt(seed.path, plan.path, event), fields)
+                val decision = parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
+                plannerEvent = PlannerEvent.InspectPlan
+                if (event is PlannerEvent.WorkRejected) {
+                    if (attempts >= maxAttempts) fail("task hit its limit ($maxAttempts attempts)")
+                } else commitTarget(target)
+                decision.toJson().also { println(it) }
             }
-            is ValidationResult.Rejected -> {
-                findings = review.findings
-                System.err.println("Validator findings: $findings")
-                recordFindings(target, seed, machines.getValue("planner"), findings)
+            "doer" -> {
+                if (attempts >= maxAttempts) fail("task hit its limit ($maxAttempts attempts)")
+                attempts++
+                val answer = callAgent(target, machine, doerPrompt(seed.path, plan.path, findings), fields)
+                readResult(node, answer)
             }
+            "validator" -> {
+                val field = fields.firstOrNull() ?: "satisfied"
+                val answer = callAgent(target, machine, validatorPrompt(currentWork(target), field), fields)
+                val result = readResult(node, answer)
+                if (field != "satisfied" && result[field] == null) {
+                    fail("result of $node has no field \"$field\"")
+                }
+                when (val review = parseValidationResult(answer, field).getOrElse { fail(it.message.orEmpty()) }) {
+                    ValidationResult.Satisfied -> {
+                        findings = JsonArray(emptyList())
+                        plannerEvent = PlannerEvent.WorkAccepted
+                    }
+                    is ValidationResult.Rejected -> {
+                        findings = review.findings
+                        System.err.println("Validator findings: $findings")
+                        plannerEvent = PlannerEvent.WorkRejected(findings)
+                    }
+                }
+                result
+            }
+            else -> readResult(node, callAgent(target, machine, """
+                Machine: $node
+                Read the seed at ${seed.path} and the plan at ${plan.path}.
+                End with one line of JSON containing boolean fields: ${fields.joinToString()}.
+            """.trimIndent()))
         }
+        val next = runCatching { line.next(node, result) }.getOrElse { fail(it.message.orEmpty()) }
+        if (next == "planner" && node != "planner" && plannerEvent !is PlannerEvent.WorkRejected) {
+            commitTarget(target)
+            plannerEvent = PlannerEvent.WorkAccepted
+            attempts = 0
+            findings = JsonArray(emptyList())
+        }
+        node = next
     }
-    fail("pass hit its limit ($maxAttempts attempts)")
+    commitTarget(target)
 }
 
-private fun preparePlan(target: File, seed: File, planner: Machine): PlannerResult =
-    runPlanner(target, seed, planner, PlannerEvent.InspectPlan)
-
-private fun recordAcceptedWork(target: File, seed: File, planner: Machine): PlannerResult =
-    runPlanner(target, seed, planner, PlannerEvent.WorkAccepted)
-
-private fun recordFindings(target: File, seed: File, planner: Machine, findings: JsonArray) {
-    // Record feedback for the same unfinished task; the caller continues its retry loop.
-    runPlanner(target, seed, planner, PlannerEvent.WorkRejected(findings))
-}
-
-private fun runPlanner(target: File, seed: File, machine: Machine, event: PlannerEvent): PlannerResult {
-    val plan = File(target, ".factory/plan.md")
-    val answer = callAgent(target, machine, plannerPrompt(seed.path, plan.path, event))
-    return parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
-}
-
-private fun runDoer(target: File, seed: File, machine: Machine, findings: JsonArray) {
-    val plan = File(target, ".factory/plan.md")
-    callAgent(target, machine, doerPrompt(seed.path, plan.path, findings))
-}
-
-private fun runValidator(target: File, machine: Machine): ValidationResult {
-    val answer = callAgent(target, machine, validatorPrompt(currentWork(target)))
-    return parseValidationResult(answer).getOrElse { fail(it.message.orEmpty()) }
-}
+private fun readResult(machine: String, answer: String): JsonObject =
+    lastJsonLine(answer) as? JsonObject ?: fail("could not read the ${machine}'s result")
 
 private fun currentWork(target: File): String {
     val paths = arrayOf(".", ":(exclude).factory/plan.md")
@@ -119,10 +130,8 @@ private data class Machine(val name: String, val folder: File, val harness: Stri
     }
 }
 
-private fun loadMachine(name: String): Machine {
-    val home = File(System.getenv("FACTORY_HOME")
-        ?: File(object {}.javaClass.protectionDomain.codeSource.location.toURI()).parentFile.parentFile.path)
-    val folder = File(home, "machines/$name").canonicalFile
+private fun loadMachine(name: String, line: File): Machine {
+    val folder = File(line, "machines/$name").canonicalFile
     val config = kotlinx.serialization.json.Json.parseToJsonElement(File(folder, "machine.json").readText())
         as kotlinx.serialization.json.JsonObject
     fun field(key: String) = (config[key] as? kotlinx.serialization.json.JsonPrimitive)?.content
@@ -134,7 +143,7 @@ private fun loadMachine(name: String): Machine {
     return Machine(name, folder, harness, model, field("provider") ?: "anthropic")
 }
 
-private fun callAgent(target: File, machine: Machine, prompt: String): String {
+private fun callAgent(target: File, machine: Machine, prompt: String, fields: List<String> = emptyList()): String {
     val command = mutableListOf(machine.harness)
     val environment = mutableMapOf<String, String>()
     when (machine.harness) {
@@ -154,7 +163,9 @@ private fun callAgent(target: File, machine: Machine, prompt: String): String {
         }
     }
     machine.model?.let { command.addAll(listOf("--model", it)) }
-    command.add(prompt)
+    val routing = if (fields.isEmpty()) "" else
+        "Include these boolean routing fields in the final JSON result: ${fields.joinToString()}.\n"
+    command.add(prompt.substringBefore('\n') + "\n" + routing + prompt.substringAfter('\n'))
     val process = try {
         val builder = ProcessBuilder(command).directory(target)
             .redirectError(ProcessBuilder.Redirect.INHERIT)
@@ -173,7 +184,7 @@ private fun commitTarget(target: File) {
     checkedGit(target, "add", "--", ".")
     when (git(target, "diff", "--cached", "--quiet", "--", ".").exitCode) {
         0 -> Unit
-        1 -> checkedGit(target, "commit", "--quiet", "-m", "Factory pass", "--", ".")
+        1 -> checkedGit(target, "commit", "--quiet", "-m", "Factory task", "--", ".")
         else -> fail("could not inspect target changes")
     }
 }
@@ -192,3 +203,6 @@ private fun checkedGit(target: File, vararg command: String): String {
     if (result.exitCode != 0) fail(result.output)
     return result.output
 }
+
+private fun factoryHome() = File(System.getenv("FACTORY_HOME")
+    ?: File(object {}.javaClass.protectionDomain.codeSource.location.toURI()).parentFile.parentFile.path)

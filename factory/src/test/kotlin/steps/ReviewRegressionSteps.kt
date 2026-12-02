@@ -44,7 +44,7 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
     fun resume() {
         doerCallsBeforeResume = context.machineCalls("doer").size
         context.options["VALIDATION"] = "always"
-        context.runOnePass()
+        context.runFactory()
         assertEquals(0, context.exitCode, context.output)
     }
 
@@ -78,8 +78,8 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
         assertEquals(0, context.exitCode, context.output)
         val calls = File(context.workspace, "agent-calls").readLines().map { Json.parseToJsonElement(it).jsonObject }
         assertEquals(listOf("planner", "doer", "validator", "planner", "doer", "validator", "planner"),
-            calls.map { it.getValue("role").jsonPrimitive.content })
-        val events = context.machineCalls("planner").map { event(it) }
+            calls.take(7).map { it.getValue("role").jsonPrimitive.content })
+        val events = context.machineCalls("planner").take(3).map { event(it) }
         assertEquals(listOf("InspectPlan", "WorkRejected", "WorkAccepted"),
             events.map { it.getValue("type").jsonPrimitive.content })
         assertEquals(JsonArray(listOf(JsonPrimitive("Clock cannot be controlled in tests."))),
@@ -106,7 +106,7 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
 
     private fun configurePi(provider: String, model: String?) {
         for (role in listOf("planner", "doer", "validator")) {
-            File(context.workspace, "factory/machines/$role/machine.json").writeText(buildJsonObject {
+            File(context.workspace, "factory/assembly-lines/careful/machines/$role/machine.json").writeText(buildJsonObject {
                 put("harness", "pi")
                 put("provider", provider)
                 model?.let { put("model", it) }

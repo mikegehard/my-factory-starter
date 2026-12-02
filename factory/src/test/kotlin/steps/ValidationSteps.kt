@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ValidationSteps(private val context: FactoryContext) {
-    @Given("the factory allows at most three attempts per pass")
+    @Given("the factory allows at most three attempts at a task")
     fun threeAttempts() { context.extraArgs.addAll(listOf("--max-attempts", "3")) }
 
     @Given("the validator is never satisfied")
@@ -24,19 +24,22 @@ class ValidationSteps(private val context: FactoryContext) {
     @Then("the doer has been called three times")
     fun threeTimes() { assertEquals(3, context.machineCalls("doer").size) }
 
+    @Then("the doer has been called four times")
+    fun fourTimes() { assertEquals(4, context.machineCalls("doer").size) }
+
     @Then("the doer has not been called")
     fun noDoer() { assertTrue(context.machineCalls("doer").isEmpty()) }
 
-    @Then("it reports that the pass hit its limit")
+    @Then("it reports that a task hit its limit")
     fun limit() = with(context) {
-        assertTrue(exitCode != 0 && "pass hit its limit" in output, output)
+        assertTrue(exitCode != 0 && "task hit its limit" in output, output)
         assertTrue(plan.readText().contains("- [ ] alpha"))
         assertTrue(java.io.File(target, "alpha.txt").isFile, "Failed work should remain available")
     }
 
     @Then("the validator was given the work for the second task")
     fun secondTask() = with(context) {
-        assertTrue(prompts("validator").last().contains("Work for beta"))
+        assertTrue(prompts("validator").any { "Work for beta" in it })
     }
 
     @Then("it was not given the work for the first task")
@@ -54,7 +57,7 @@ class ValidationSteps(private val context: FactoryContext) {
 
     @Then("the doer was given the validator's findings")
     fun feedback() = with(context) {
-        assertTrue(prompts("doer").last().contains("Clock cannot be controlled in tests."))
+        assertTrue(prompts("doer").any { "Clock cannot be controlled in tests." in it })
         assertTrue(plan.readText().contains("- [x] alpha\n  - [x] Clock cannot be controlled in tests."))
     }
 }

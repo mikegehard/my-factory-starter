@@ -24,7 +24,6 @@ class FactoryContext {
     var chooseSeed = true
     var chooseTarget = true
     val extraArgs = mutableListOf<String>()
-    var all = false
     var exitCode = -1
     var output = ""
     var before = emptyList<String>()
@@ -80,7 +79,7 @@ class FactoryContext {
         git("commit", "--quiet", "-m", "Existing plan", "--", ".factory/plan.md")
     }
 
-    fun runOnePass() {
+    fun runFactory() {
         before = commits()
         val command = mutableListOf(
             File(workspace, "factory/bin/factory").absolutePath,
@@ -88,7 +87,6 @@ class FactoryContext {
         if (chooseSeed) command.addAll(listOf("--seed", seed.relativeTo(workspace).path))
         if (chooseTarget) command.addAll(listOf("--target", if (absoluteTarget) target.absolutePath else target.relativeTo(workspace).path))
         command.addAll(extraArgs)
-        if (all) command.add("--all")
 
         val builder = ProcessBuilder(command).directory(workspace).redirectErrorStream(true)
         builder.environment()["PATH"] = File(workspace, "agents").absolutePath + ":" + System.getenv("PATH")
@@ -107,7 +105,6 @@ class FactoryContext {
         output = capture.readText()
     }
 
-    fun runAll() { all = true; runOnePass() }
 
     fun allDone() { assertTrue(plan.readLines().isNotEmpty() && plan.readLines().all { it.startsWith("- [x] ") }, plan.readText()) }
 

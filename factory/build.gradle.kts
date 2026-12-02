@@ -47,9 +47,9 @@ tasks.test {
 distributions {
     main {
         contents {
-            from("machines") {
-                into("machines")
-                include("*/AGENTS.md", "*/machine.json", "*/.gitignore", "*/CLAUDE.md", "*/config.toml")
+            from("assembly-lines") {
+                into("assembly-lines")
+                include("*/assembly-line.dot", "*/machines/*/AGENTS.md", "*/machines/*/machine.json", "*/machines/*/.gitignore", "*/machines/*/CLAUDE.md", "*/machines/*/config.toml")
             }
         }
     }

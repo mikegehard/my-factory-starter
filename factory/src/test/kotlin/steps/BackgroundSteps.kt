@@ -11,7 +11,7 @@ class BackgroundSteps(private val context: FactoryContext) {
         File("build/install/factory").copyRecursively(File(workspace, "factory"))
         File(workspace, "factory/bin/factory").setExecutable(true)
         for (name in listOf("planner", "doer", "validator")) {
-            val folder = File(workspace, "factory/machines/$name").apply { mkdirs() }
+            val folder = File(workspace, "factory/assembly-lines/careful/machines/$name").apply { mkdirs() }
             File(folder, "machine.json").writeText("""{"harness":"test-agent","provider":"anthropic"}""")
             File(folder, "AGENTS.md").writeText(if (name == "validator") "Review through the lens: testability." else "You are the $name.")
             File(folder, ".gitignore").writeText("*\n!.gitignore\n!AGENTS.md\n!machine.json\n")

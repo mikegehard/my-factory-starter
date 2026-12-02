@@ -67,13 +67,13 @@ class TargetSteps(private val context: FactoryContext) {
     fun buildNamed(name: String) = with(context) {
         target = File(workspace, name)
         absoluteTarget = false
-        runAll()
+        runFactory()
         kotlin.test.assertEquals(0, exitCode, output)
         generations.putIfAbsent(name, snapshot(target) to git("log", "--format=%H", "--", "."))
     }
 
     @When("the factory builds the same target using its absolute path")
-    fun buildAbsolute() = with(context) { absoluteTarget = true; runAll(); kotlin.test.assertEquals(0, exitCode, output) }
+    fun buildAbsolute() = with(context) { absoluteTarget = true; runFactory(); kotlin.test.assertEquals(0, exitCode, output) }
 
     @Then("the target {string} is unchanged")
     fun unchanged(name: String) = with(context) {
