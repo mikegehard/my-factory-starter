@@ -57,13 +57,17 @@ export class Game {
     this.spawn();
   }
 
+  get gameOver(): boolean {
+    return this.active === null;
+  }
+
   /** The returned board is a copy of the settled board with the active piece overlaid, if present. */
   snapshot() {
     const board = this.settledBoard.map(row => [...row]);
     if (this.active) {
       for (const [x, y] of cells(this.active)) board[y][x] = this.active.kind;
     }
-    return { board, score: this.score, lines: this.lines, gameOver: this.active === null };
+    return { board, score: this.score, lines: this.lines, gameOver: this.gameOver };
   }
 
   move(direction: -1 | 1): boolean {

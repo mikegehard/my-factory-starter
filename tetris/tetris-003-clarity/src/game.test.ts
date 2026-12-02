@@ -101,8 +101,9 @@ test("a blocked spawn after locking ends the game and ignores further inputs", (
   const board = emptyBoard();
   board[2][3] = "T";
   const game = new Game({ random: ordered, board });
-  assert.equal(game.snapshot().gameOver, false);
+  assert.equal(game.gameOver, false);
   game.tick();
+  assert.equal(game.gameOver, true);
   const ended = game.snapshot();
   assert.equal(ended.gameOver, true);
   assert.equal(occupied(ended.board, "I").length, 4);

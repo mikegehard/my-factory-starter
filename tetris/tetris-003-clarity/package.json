@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc --project tsconfig.json",
     "start": "npm run build && node dist/index.js",
-    "test": "npm run build && node --test dist/game.test.js"
+    "test": "npm run build && node --test dist/game.test.js dist/display.test.js"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
