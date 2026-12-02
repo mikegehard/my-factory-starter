@@ -1,5 +1,5 @@
-# Terminal Tetris
+# Tetris implementation plan
 
-- [ ] Implement the Tetris game logic: tetromino spawning, movement, rotation, gravity, collision, locking, line clearing, scoring, and game-over detection.
-- [ ] Make `npm start` launch the terminal game. Wire up keyboard controls and clean terminal exit, and render the board, borders, score, controls, and game-over message within 24 terminal rows, including at game over.
-- [ ] Verify the game logic with automated tests and smoke-test `npm start` in a 24-row terminal. Check that normal play and game over fit without scrolling and that quitting restores terminal state.
+- [ ] Set up the TypeScript project with `tsconfig.json`, required npm dependencies, and an `npm start` script that compiles or runs the game without a separate build step.
+- [ ] Implement the game engine in `.ts` files: tetromino spawning, gravity, movement and rotation with collision checks, locking, line clearing, scoring, and game-over detection. Add tests for the core rules.
+- [ ] Implement the interactive terminal display and wire it to the engine. Show the board, borders, score, controls, and game-over message within 24 rows in every display state. Restore terminal settings on exit. Verify `npm start`, gameplay controls, and the row limit during play and at game over.
