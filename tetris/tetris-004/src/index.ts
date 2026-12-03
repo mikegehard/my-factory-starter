@@ -28,7 +28,7 @@ function play(): void {
   let frameFitsTerminal = false;
   let closed = false;
 
-  function render(state = game.state): void {
+  function updateTerminalFitAndRender(state = game.state): void {
     const rows = frame(state);
     const columns = Math.max(...rows.map(row => row.length));
     frameFitsTerminal = stdout.rows >= rows.length && stdout.columns >= columns;
@@ -42,7 +42,7 @@ function play(): void {
   function afterAction(): void {
     const state = game.state;
     if (state.gameOver) clearInterval(gravity);
-    render(state);
+    updateTerminalFitAndRender(state);
   }
 
   function onKey(_text: string | undefined, key: Key): void {
@@ -51,6 +51,7 @@ function play(): void {
       return;
     }
     if (key.name === "q") {
+      process.exitCode = 0;
       cleanup();
       return;
     }
@@ -72,7 +73,7 @@ function play(): void {
     clearInterval(gravity);
     stdin.off("keypress", onKey);
     stdin.off("end", cleanup);
-    stdout.off("resize", render);
+    stdout.off("resize", updateTerminalFitAndRender);
     process.off("SIGINT", onInterrupt);
     process.off("SIGTERM", onTerminate);
     process.off("SIGHUP", onHangup);
@@ -99,14 +100,14 @@ function play(): void {
   process.once("SIGHUP", onHangup);
   process.once("exit", cleanup);
   stdin.once("end", cleanup);
-  stdout.on("resize", render);
+  stdout.on("resize", updateTerminalFitAndRender);
   emitKeypressEvents(stdin);
   stdin.on("keypress", onKey);
   stdin.setRawMode(true);
   stdin.resume();
   stdout.write("\x1b[?1049h\x1b[?25l");
   const initialState = game.state;
-  render(initialState);
+  updateTerminalFitAndRender(initialState);
   if (!initialState.gameOver) {
     gravity = setInterval(() => {
       if (!frameFitsTerminal) return;
