@@ -10,6 +10,13 @@ class BackgroundSteps(private val context: FactoryContext) {
         workspace = Files.createTempDirectory("factory-example-").toFile()
         File("build/install/factory").copyRecursively(File(workspace, "factory"))
         File(workspace, "factory/bin/factory").setExecutable(true)
+        val template = File("../tetris/tetris-005/.assembly-lines/careful")
+        template.walkTopDown().filter { it.isFile && it.name in setOf("assembly-line.dot", "AGENTS.md", "machine.json", ".gitignore") }
+            .forEach { source ->
+                val destination = File(workspace, "factory/assembly-lines/careful/${source.relativeTo(template).path}")
+                destination.parentFile.mkdirs()
+                source.copyTo(destination)
+            }
         for (name in listOf("planner", "doer", "validator", "plan-updater")) {
             val folder = File(workspace, "factory/assembly-lines/careful/machines/$name").apply { mkdirs() }
             File(folder, "machine.json").writeText("""{"harness":"test-agent","provider":"anthropic"}""")
@@ -26,7 +33,11 @@ class BackgroundSteps(private val context: FactoryContext) {
     @Given("a new target")
     fun newTarget() = with(context) {
         target = File(workspace, "target").apply { mkdirs() }
+        File(workspace, "factory/assembly-lines").copyRecursively(File(target, ".assembly-lines"))
     }
+
+    @Given("a new target, with a seed describing a game of Tetris")
+    fun targetAndSeed() { newTarget(); tetrisSeed() }
 
     @Given("a seed describing a game of Tetris")
     fun tetrisSeed() = with(context) {

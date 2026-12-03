@@ -18,7 +18,8 @@ assert '--provider' not in sys.argv or '--model' in sys.argv
 assert '--no-context-files' in sys.argv and '--no-session' in sys.argv
 assert Path(sys.argv[sys.argv.index('--append-system-prompt') + 1]) == folder / 'AGENTS.md'
 instructions = Path(sys.argv[sys.argv.index('--append-system-prompt') + 1]).read_text()
-plan = Path('.factory/plan.md')
+run = Path(prompt.split('Run folder: ', 1)[1].splitlines()[0])
+plan = run / 'plan.md'
 call = {'role': role, 'harness': Path(sys.argv[0]).name, 'prompt': prompt, 'instructions': instructions, 'config': str(folder), 'login': (folder / 'auth.json').exists(), 'api_key': bool(os.environ.get('ANTHROPIC_API_KEY')), 'args': sys.argv[1:], 'plan_before': plan.read_text() if plan.exists() else None}
 
 def record_call():
@@ -45,6 +46,20 @@ if role == 'planner':
     if not plan.exists():
         plan.parent.mkdir(parents=True, exist_ok=True)
         plan.write_text('alpha is waiting; beta is waiting.\n' if prose else '- [ ] alpha\n- [ ] beta\n')
+    if 'The previous task has been committed.' in prompt and pending():
+        task = pending()[0]
+        product = os.environ.get('PRODUCT_FILE', f'{task}.txt')
+        subprocess.run(['git', 'show', f'HEAD:./{product}'], check=True, capture_output=True)
+        if prose:
+            plan.write_text(plan.read_text().replace(f'{task} is waiting', f'{task} is finished'))
+        else:
+            lines = plan.read_text().splitlines()
+            parent = lines.index(f'- [ ] {task}')
+            lines[parent] = f'- [x] {task}'
+            for index in range(parent + 1, len(lines)):
+                if lines[index].startswith('- ['): break
+                lines[index] = lines[index].replace('- [ ]', '- [x]', 1)
+            plan.write_text('\n'.join(lines) + '\n')
     result(complete=not pending())
 elif role == 'plan-updater':
     if 'PLAN_UPDATER_RESULT' in os.environ:
@@ -83,6 +98,14 @@ elif role == 'doer':
         sys.exit(127)
     task = pending()[0]
     product = Path(os.environ.get('PRODUCT_FILE', f'{task}.txt'))
+    if 'plan-updater' not in (run.parent.parent / 'assembly-line.dot').read_text() and not prose:
+        findings = json.loads(prompt.split('Findings:\n', 1)[1])
+        lines = plan.read_text().splitlines()
+        parent = lines.index(f'- [ ] {task}')
+        for finding in findings:
+            if f'  - [ ] {finding}' not in lines:
+                lines.insert(parent + 1, f'  - [ ] {finding}')
+        plan.write_text('\n'.join(lines) + '\n')
     lines = plan.read_text().splitlines()
     subtasks = []
     if not prose:

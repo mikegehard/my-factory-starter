@@ -17,7 +17,7 @@ Feature: Factory review regressions
     When the factory runs
     Then the factory reports an unreadable planner result
     And the doer has not been called
-    And there are no new commits
+    And there are no new work commits
 
     Examples:
       | result               |
@@ -36,7 +36,7 @@ Feature: Factory review regressions
     When the factory runs
     Then it reports that it could not read the validator's result
     And the doer has been called once
-    And there are no new commits
+    And there are no new work commits
 
     Examples:
       | result                                          |
@@ -57,7 +57,7 @@ Feature: Factory review regressions
     Then it reports that a task hit its limit
     And the plan still has those three tasks
     And the plan shows every task as not done
-    And there are no new commits
+    And there are no new work commits
 
   Scenario Outline: The final review remains visible when attempts run out
     Given the validator returns a distinct finding on every attempt

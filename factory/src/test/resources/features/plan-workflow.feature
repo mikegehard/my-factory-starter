@@ -47,7 +47,7 @@ Feature: Writing a plan and recording validation results
     When the factory runs
     Then the plan updater adds the final findings to the plan before the factory stops
     And the doer has been called once
-    And there are no new commits
+    And there are no new work commits
     And the plan shows every task as not done
 
   Scenario: A completed plan needs no work
@@ -57,7 +57,7 @@ Feature: Writing a plan and recording validation results
     And the doer has not been called
     And the validator has not been called
     And the plan updater has not been called
-    And there are no new commits
+    And there are no new work commits
     And the factory has stopped
 
   Scenario: Running a completed target again leaves it unchanged
@@ -66,5 +66,5 @@ Feature: Writing a plan and recording validation results
     And the factory runs
     Then the second run calls only the planner
     And the plan shows every task as done
-    And there are no new commits
+    And there are no new work commits
     And the target has no uncommitted changes

@@ -5,3 +5,5 @@ Report where the reader must reconstruct intent and recommend the smallest chang
 Report concrete findings with file locations. Avoid requests based only on style or speculative future needs.
 Review only the supplied changes; do not recheck earlier committed tasks.
 You may inspect files, but change neither the plan nor the product files. Do not stage or commit anything.
+
+Keep notes, artifacts and logs for this run in the supplied run folder.

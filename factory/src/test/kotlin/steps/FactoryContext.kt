@@ -29,11 +29,22 @@ class FactoryContext {
     var output = ""
     var before = emptyList<String>()
     val options = mutableMapOf<String, String>()
-    val plan get() = File(target, ".factory/plan.md")
+    var omitLine = false
+    var runName = "tetris"
+    var lineName = "careful"
+    val runFolder get() = File(target, ".assembly-lines/$lineName/runs/$runName")
+    val plan get() = File(runFolder, "plan.md")
 
     fun machineCalls(role: String): List<JsonObject> {
         val log = File(workspace, "agent-calls")
         return if (!log.exists()) emptyList() else log.readLines()
+            .map { Json.parseToJsonElement(it).jsonObject }
+            .filter { it["role"]?.jsonPrimitive?.contentOrNull == role }
+    }
+
+    fun invocationCalls(role: String): List<JsonObject> {
+        val log = File(workspace, "agent-calls")
+        return if (!log.exists()) emptyList() else log.readLines().drop(callsBeforeRun)
             .map { Json.parseToJsonElement(it).jsonObject }
             .filter { it["role"]?.jsonPrimitive?.contentOrNull == role }
     }
@@ -71,13 +82,13 @@ class FactoryContext {
     fun files(commit: String) = git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", commit)
         .lines().filter { it.isNotBlank() }
 
-    fun workCommits() = newCommits().filter { hash -> files(hash).any { !it.endsWith(".factory/plan.md") } }
+    fun workCommits() = newCommits().filter { hash -> files(hash).any { !it.contains(".assembly-lines/") } }
 
     fun preparePlan(text: String) {
         plan.parentFile.mkdirs()
         plan.writeText(text)
-        git("add", "--", ".factory/plan.md")
-        git("commit", "--quiet", "-m", "Existing plan", "--", ".factory/plan.md")
+        git("add", "--", plan.relativeTo(target).path)
+        git("commit", "--quiet", "-m", "Existing plan", "--", plan.relativeTo(target).path)
     }
 
     fun runFactory() {
@@ -87,6 +98,8 @@ class FactoryContext {
         val command = mutableListOf(
             File(workspace, "factory/bin/factory").absolutePath,
         )
+        command.addAll(listOf("--run", runName))
+        if (!omitLine) command.addAll(listOf("--line", lineName))
         if (chooseSeed) command.addAll(listOf("--seed", seed.relativeTo(workspace).path))
         if (chooseTarget) command.addAll(listOf("--target", if (absoluteTarget) target.absolutePath else target.relativeTo(workspace).path))
         command.addAll(extraArgs)
@@ -112,10 +125,10 @@ class FactoryContext {
     fun allDone() { assertTrue(plan.readLines().isNotEmpty() && plan.readLines().all { it.trimStart().startsWith("- [x] ") }, plan.readText()) }
 
     fun committedPlan() {
-        kotlin.test.assertEquals(plan.readText().trimEnd(), git("show", "HEAD:./.factory/plan.md"))
+        kotlin.test.assertEquals(plan.readText().trimEnd(), git("show", "HEAD:./${plan.relativeTo(target).path}"))
     }
 
-    fun cleanTarget() { kotlin.test.assertEquals("", git("status", "--porcelain", "--", ".")) }
+    fun cleanTarget() { kotlin.test.assertEquals("", git("status", "--porcelain", "--", ".", ":(exclude).assembly-lines/*/machines/**", ":(exclude).assembly-lines/*/assembly-line.dot")) }
 
     fun snapshot(folder: File): Map<String, Int> = folder.walkTopDown()
         .onEnter { it.name != ".git" }.filter { it.isFile }

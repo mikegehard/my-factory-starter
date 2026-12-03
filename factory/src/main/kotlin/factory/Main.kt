@@ -6,21 +6,44 @@ import kotlinx.serialization.json.*
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
-    val home = factoryHome()
-    if ("--check-line" in args) {
-        runCatching { readAssemblyLine(home) }.getOrElse { fail(it.message.orEmpty()) }
-        println("assembly line accepted")
-        return
+    try {
+        if ("--check-line" in args) {
+            val folder = File(args[args.indexOf("--check-line") + 1])
+            readAssemblyLine(folder)
+            println("assembly line accepted")
+            return
+        }
+        val options = parseOptions(args.toList()).getOrThrow()
+        val target = File(options.target).canonicalFile
+        val lines = File(target, ".assembly-lines")
+        val existing = lines.listFiles().orEmpty().map { File(it, "runs/${options.run}") }
+            .singleOrNull { File(it, "settings.json").isFile }
+        val saved = existing?.let { Json.parseToJsonElement(File(it, "settings.json").readText()).jsonObject }
+        val lineName = saved?.getValue("line")?.jsonPrimitive?.content ?: requireNotNull(options.line) { "a line is required" }
+        require(options.line == null || options.line == lineName) { "${options.run} run already has a line" }
+        val seed = File(saved?.getValue("seed")?.jsonPrimitive?.content
+            ?: requireNotNull(options.seed) { "there is no seed" }).canonicalFile
+        require(options.seed == null || File(options.seed).canonicalFile == seed) { "${options.run} run already has a seed" }
+        require(seed.isFile) { "there is no seed" }
+        val line = readAssemblyLine(File(lines, lineName))
+        val machines = line.machines.associateWith { loadMachine(it, line.folder) }
+        machines.values.forEach { it.checkLogin() }
+        prepareTarget(target)
+        val run = File(line.folder, "runs/${options.run}")
+        run.mkdirs()
+        File(run, "settings.json").writeText(buildJsonObject {
+            put("line", lineName); put("seed", seed.path)
+        }.toString() + "\n")
+        try {
+            runAssemblyLine(target, seed, line, machines, options.maxAttempts, run)
+        } finally {
+            commitPaths(target, arrayOf(run.relativeTo(target).path), "Factory run ${options.run}")
+        }
+        println("factory stopped")
+    } catch (e: Exception) {
+        System.err.println(e.message)
+        exitProcess(1)
     }
-    val options = parseOptions(args.toList()).getOrElse { fail(it.message.orEmpty()) }
-    val target = File(options.target).canonicalFile
-    val seed = File(options.seed).canonicalFile.takeIf { it.isFile } ?: fail("there is no seed")
-    val line = runCatching { readAssemblyLine(home) }.getOrElse { fail(it.message.orEmpty()) }
-    val machines = line.machines.associateWith { loadMachine(it, line.folder) }
-    machines.values.forEach { it.checkLogin() }
-    prepareTarget(target)
-    runAssemblyLine(target, seed, line, machines, options.maxAttempts)
-    println("factory stopped")
 }
 
 private fun runAssemblyLine(
@@ -28,12 +51,14 @@ private fun runAssemblyLine(
     seed: File,
     line: AssemblyLine,
     machines: Map<String, Machine>,
-    maxAttempts: Int
+    maxAttempts: Int,
+    run: File
 ) {
     var node = line.next("start", JsonObject(emptyMap()))
     var validation: ValidationResult? = null
     var attempts = 0
-    val plan = File(target, ".factory/plan.md")
+    var plannerAccepted = false
+    val plan = File(run, "plan.md")
 
     while (node != "finish") {
         val machine = machines.getValue(node)
@@ -42,9 +67,13 @@ private fun runAssemblyLine(
             "planner" -> {
                 println("Running planner: ensuring plan and checking completion")
                 val creatingPlan = !plan.isFile
-                val result = readResult(node, callAgent(target, machine, plannerPrompt(seed.path, plan.path), fields))
+                val completion = if (plannerAccepted)
+                    "\nThe previous task has been committed. Mark it done before checking completion." else ""
+                val result = readResult(node, callAgent(target, machine, run,
+                    plannerPrompt(seed.path, plan.path) + completion, fields))
                 if (booleanField(result, "complete") == null) fail("could not read the planner's result")
-                if (creatingPlan) commitTarget(target)
+                if (creatingPlan) commitPaths(target, arrayOf(run.relativeTo(target).path), "Factory run plan")
+                plannerAccepted = false
                 println(result)
                 result
             }
@@ -54,12 +83,12 @@ private fun runAssemblyLine(
                 println("Running doer: attempt $attempts/$maxAttempts")
                 val findings = (validation as? ValidationResult.Rejected)?.findings ?: JsonArray(emptyList())
                 validation = null
-                readResult(node, callAgent(target, machine, doerPrompt(seed.path, plan.path, findings), fields))
+                readResult(node, callAgent(target, machine, run, doerPrompt(seed.path, plan.path, findings), fields))
             }
             "validator" -> {
                 println("Running validator: attempt $attempts/$maxAttempts")
                 val field = fields.firstOrNull() ?: "satisfied"
-                val answer = callAgent(target, machine, validatorPrompt(currentWork(target), field), fields)
+                val answer = callAgent(target, machine, run, validatorPrompt(currentWork(target), field), fields)
                 val result = readResult(node, answer)
                 if (field != "satisfied" && result[field] == null) {
                     fail("result of $node has no field \"$field\"")
@@ -79,10 +108,9 @@ private fun runAssemblyLine(
                 println("Running plan-updater: ${if (accepted) "accepted" else "rejected"} review ($attempts/$maxAttempts)")
                 if (accepted) commitTarget(target)
                 val result = acknowledgedResult(node,
-                    callAgent(target, machine, planUpdaterPrompt(plan.path, review), fields), "recorded")
+                    callAgent(target, machine, run, planUpdaterPrompt(plan.path, review), fields), "recorded")
                 println("Validation recorded in plan")
                 if (accepted) {
-                    commitTarget(target)
                     attempts = 0
                     validation = null
                 } else if (attempts >= maxAttempts) {
@@ -92,14 +120,21 @@ private fun runAssemblyLine(
             }
             else -> {
                 println("Running $node")
-                readResult(node, callAgent(target, machine, """
+                readResult(node, callAgent(target, machine, run, """
                     Machine: $node
                     Read the seed at ${seed.path} and the plan at ${plan.path}.
                     End with one line of JSON containing boolean fields: ${fields.joinToString()}.
                 """.trimIndent(), fields))
             }
         }
-        node = runCatching { line.next(node, result) }.getOrElse { fail(it.message.orEmpty()) }
+        val next = line.next(node, result)
+        if (next == "planner" && node != "start" && node != "plan-updater") {
+            commitTarget(target)
+            plannerAccepted = true
+            attempts = 0
+            validation = null
+        }
+        node = next
     }
 }
 
@@ -113,7 +148,7 @@ private fun readResult(machine: String, answer: String): JsonObject =
     lastJsonLine(answer) as? JsonObject ?: fail("could not read the ${machine}'s result")
 
 private fun currentWork(target: File): String {
-    val paths = arrayOf(".", ":(exclude).factory/plan.md")
+    val paths = arrayOf(".", ":(exclude).assembly-lines/**")
     val tracked = checkedGit(target, "diff", "HEAD", "--", *paths)
     val untracked = checkedGit(target, "ls-files", "--others", "--exclude-standard", "-z", "--", *paths)
         .split('\u0000').filter { it.isNotEmpty() }
@@ -122,10 +157,7 @@ private fun currentWork(target: File): String {
     }
 }
 
-private fun fail(message: String): Nothing {
-    System.err.println(message)
-    exitProcess(1)
-}
+private fun fail(message: String): Nothing = throw IllegalStateException(message)
 
 private fun prepareTarget(target: File) {
     target.mkdirs()
@@ -158,7 +190,7 @@ private fun loadMachine(name: String, line: File): Machine {
     return Machine(name, folder, harness, model, field("provider") ?: "anthropic")
 }
 
-private fun callAgent(target: File, machine: Machine, prompt: String, fields: List<String> = emptyList()): String {
+private fun callAgent(target: File, machine: Machine, run: File, prompt: String, fields: List<String> = emptyList()): String {
     val command = mutableListOf(machine.harness)
     val environment = mutableMapOf<String, String>()
     when (machine.harness) {
@@ -180,7 +212,8 @@ private fun callAgent(target: File, machine: Machine, prompt: String, fields: Li
     machine.model?.let { command.addAll(listOf("--model", it)) }
     val routing = if (fields.isEmpty()) "" else
         "Include these boolean routing fields in the final JSON result: ${fields.joinToString()}.\n"
-    command.add(prompt.substringBefore('\n') + "\n" + routing + prompt.substringAfter('\n'))
+    val runPrompt = "Run folder: ${run.path}\nKeep run notes, artifacts and logs there.\n"
+    command.add(prompt.substringBefore('\n') + "\n" + runPrompt + routing + prompt.substringAfter('\n'))
     val process = try {
         val builder = ProcessBuilder(command).directory(target)
             .redirectError(ProcessBuilder.Redirect.INHERIT)
@@ -195,11 +228,14 @@ private fun callAgent(target: File, machine: Machine, prompt: String, fields: Li
     return answer
 }
 
-private fun commitTarget(target: File) {
-    checkedGit(target, "add", "--", ".")
-    when (git(target, "diff", "--cached", "--quiet", "--", ".").exitCode) {
+private fun commitTarget(target: File) =
+    commitPaths(target, arrayOf(".", ":(exclude).assembly-lines/**"), "Factory task")
+
+private fun commitPaths(target: File, paths: Array<String>, message: String) {
+    checkedGit(target, "add", "--", *paths)
+    when (git(target, "diff", "--cached", "--quiet", "--", *paths).exitCode) {
         0 -> Unit
-        1 -> checkedGit(target, "commit", "--quiet", "-m", "Factory task", "--", ".")
+        1 -> checkedGit(target, "commit", "--quiet", "-m", message, "--", *paths)
         else -> fail("could not inspect target changes")
     }
 }
@@ -218,6 +254,3 @@ private fun checkedGit(target: File, vararg command: String): String {
     if (result.exitCode != 0) fail(result.output)
     return result.output
 }
-
-private fun factoryHome() = File(System.getenv("FACTORY_HOME")
-    ?: File(object {}.javaClass.protectionDomain.codeSource.location.toURI()).parentFile.parentFile.path)

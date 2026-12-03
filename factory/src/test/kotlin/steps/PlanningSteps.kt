@@ -7,10 +7,10 @@ import kotlin.test.assertTrue
 
 class PlanningSteps(private val context: FactoryContext) {
     @Given("no plan")
-    fun noPlan() = with(context) { File(target, ".factory/plan.md").delete() }
+    fun noPlan() = with(context) { plan.delete() }
 
     @Then("there is no plan")
-    fun absentPlan() = with(context) { assertTrue(!File(target, ".factory/plan.md").exists()) }
+    fun absentPlan() = with(context) { assertTrue(!plan.exists()) }
 
     @Given("a plan with three tasks, none of them done")
     fun threeTasks() = with(context) { preparePlan("- [ ] alpha\n- [ ] beta\n- [ ] gamma\n") }
@@ -63,7 +63,7 @@ class PlanningSteps(private val context: FactoryContext) {
     fun planLocation() = with(context) { assertTrue(plan.isFile, output) }
 
     @Then("there is no plan in the factory's folder")
-    fun noFactoryPlan() = with(context) { assertTrue(!File(workspace, "factory/.factory/plan.md").exists()) }
+    fun noFactoryPlan() = with(context) { assertTrue(File(workspace, "factory").walkTopDown().none { it.name == "plan.md" }) }
 
     @Then("the plan shows the first two tasks as done")
     fun firstTwoDone() = with(context) { kotlin.test.assertEquals(listOf("- [x] alpha", "- [x] beta", "- [ ] gamma"), plan.readLines()) }
@@ -73,8 +73,8 @@ class PlanningSteps(private val context: FactoryContext) {
 
     @Then("the work for alpha and beta has been committed")
     fun proseWork() = with(context) {
-        kotlin.test.assertEquals(setOf("target/alpha.txt", "target/beta.txt"),
-            workCommits().flatMap { files(it) }.filter { !it.endsWith(".factory/plan.md") }.toSet())
+        kotlin.test.assertEquals(setOf("alpha.txt", "beta.txt"),
+            workCommits().flatMap { files(it) }.filter { !it.contains(".assembly-lines/") }.map { it.substringAfterLast('/') }.toSet())
         cleanTarget()
     }
 

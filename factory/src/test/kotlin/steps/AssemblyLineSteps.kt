@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AssemblyLineSteps(private val context: FactoryContext) {
-    private val line get() = File(context.workspace, "factory/assembly-lines/careful/assembly-line.dot")
+    private val line get() = File(context.target, ".assembly-lines/careful/assembly-line.dot")
 
     @Given("this assembly line:")
     fun line(text: String) { line.parentFile.mkdirs(); line.writeText(text) }
@@ -31,7 +31,7 @@ class AssemblyLineSteps(private val context: FactoryContext) {
 
     @When("the factory reads the assembly line")
     fun readLine() {
-        val process = ProcessBuilder(File(context.workspace, "factory/bin/factory").absolutePath, "--check-line")
+        val process = ProcessBuilder(File(context.workspace, "factory/bin/factory").absolutePath, "--check-line", line.parentFile.absolutePath)
             .directory(context.workspace).redirectErrorStream(true).start()
         context.output = process.inputStream.bufferedReader().readText()
         context.exitCode = process.waitFor()

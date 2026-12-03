@@ -1,0 +1,7 @@
+digraph assembly_line {
+  start -> planner
+  planner -> finish [label="complete"]
+  planner -> doer   [label="not complete"]
+  doer -> "plan-updater"
+  "plan-updater" -> planner
+}

@@ -27,7 +27,7 @@ class MachineSteps(private val context: FactoryContext) {
     @Given("no harness is chosen for the validator")
     fun noValidatorHarness() = with(context) {
         for (name in listOf("planner", "doer", "validator", "plan-updater")) {
-            val folder = File(workspace, "factory/assembly-lines/careful/machines/$name").apply { mkdirs() }
+            val folder = File(target, ".assembly-lines/careful/machines/$name").apply { mkdirs() }
             File(folder, "machine.json").writeText(
                 if (name == "validator") "{}" else """{"harness":"$harness"}"""
             )
@@ -35,22 +35,22 @@ class MachineSteps(private val context: FactoryContext) {
     }
 
     @Given("the doer's AGENTS.md says {string}")
-    fun doerInstructions(text: String) { File(context.workspace, "factory/assembly-lines/careful/machines/doer/AGENTS.md").writeText(text) }
+    fun doerInstructions(text: String) { File(context.target, ".assembly-lines/careful/machines/doer/AGENTS.md").writeText(text) }
 
     @Given("the validator's AGENTS.md says {string}")
-    fun validatorInstructions(text: String) { File(context.workspace, "factory/assembly-lines/careful/machines/validator/AGENTS.md").writeText(text) }
+    fun validatorInstructions(text: String) { File(context.target, ".assembly-lines/careful/machines/validator/AGENTS.md").writeText(text) }
 
     @Then("the doer was given {string}")
     fun doerGiven(text: String) { assertTrue(context.instructions("doer").contains(text)) }
 
     @Then("it was not given {string}")
-    fun validatorNotGiven(text: String) { assertTrue(!context.instructions("validator").contains(text)) }
+    fun validatorNotGiven(text: String) { assertTrue(!context.instructions(if (context.machineCalls("validator").isEmpty()) "doer" else "validator").contains(text)) }
 
     @Given("the doer has its own login")
-    fun ownLogin() { File(context.workspace, "factory/assembly-lines/careful/machines/doer/auth.json").writeText("""{"test_login":"doer"}""") }
+    fun ownLogin() { File(context.target, ".assembly-lines/careful/machines/doer/auth.json").writeText("""{"test_login":"doer"}""") }
 
     @Given("the doer has no login")
-    fun noLogin() { File(context.workspace, "factory/assembly-lines/careful/machines/doer/auth.json").delete() }
+    fun noLogin() { File(context.target, ".assembly-lines/careful/machines/doer/auth.json").delete() }
 
     @Given("there is an API key for the doer's provider")
     fun apiKey() { context.options["ANTHROPIC_API_KEY"] = "example-key" }
@@ -62,11 +62,11 @@ class MachineSteps(private val context: FactoryContext) {
     fun signedInWithLogin() {
         assertTrue(context.machineCalls("doer").last()["login"].toString() == "true")
         assertTrue(context.machineCalls("doer").last()["config"].toString().trim('"') ==
-            File(context.workspace, "factory/assembly-lines/careful/machines/doer").canonicalPath)
+            File(context.target, ".assembly-lines/careful/machines/doer").canonicalPath)
     }
 
     @Then("the doer's login is ignored by Git")
-    fun ignoredLogin() { assertTrue(context.git("check-ignore", "../factory/assembly-lines/careful/machines/doer/auth.json").isNotBlank()) }
+    fun ignoredLogin() { assertTrue(context.git("check-ignore", ".assembly-lines/careful/machines/doer/auth.json").isNotBlank()) }
 
     @Then("the doer signed in with the API key")
     fun signedInWithKey() {
@@ -114,7 +114,7 @@ class MachineSteps(private val context: FactoryContext) {
 
     @Then("the plan has the tasks {string} and {string}, and no others")
     fun exactTasks(first: String, second: String) = with(context) {
-        kotlin.test.assertEquals(listOf(first, second), File(target, ".factory/plan.md").readLines().filter { it.startsWith("- [") }.map { it.substring(6) })
+        kotlin.test.assertEquals(listOf(first, second), plan.readLines().filter { it.startsWith("- [") }.map { it.substring(6) })
     }
 
     @Given("the doer writes a file called SENTINEL")
@@ -122,7 +122,7 @@ class MachineSteps(private val context: FactoryContext) {
 
     @Then("its only product file is SENTINEL")
     fun onlySentinel() = with(context) {
-        kotlin.test.assertEquals(listOf("target/SENTINEL"), files(workCommits().single()).filter { !it.endsWith(".factory/plan.md") })
+        kotlin.test.assertEquals(listOf("target/SENTINEL"), files(workCommits().single()).filter { !it.contains(".assembly-lines/") })
         kotlin.test.assertEquals("Work for alpha\n", File(target, "SENTINEL").readText())
     }
 

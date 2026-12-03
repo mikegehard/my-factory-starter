@@ -100,7 +100,7 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
 
     private fun configurePi(provider: String, model: String?) {
         for (role in listOf("planner", "doer", "validator", "plan-updater")) {
-            File(context.workspace, "factory/assembly-lines/careful/machines/$role/machine.json").writeText(buildJsonObject {
+            File(context.target, ".assembly-lines/careful/machines/$role/machine.json").writeText(buildJsonObject {
                 put("harness", "pi")
                 put("provider", provider)
                 model?.let { put("model", it) }

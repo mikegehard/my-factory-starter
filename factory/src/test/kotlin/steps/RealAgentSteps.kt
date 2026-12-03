@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class RealAgentSteps(private val context: FactoryContext) {
-    private fun folder(name: String) = File(context.workspace, "factory/assembly-lines/careful/machines/$name")
+    private fun folder(name: String) = File(context.target, ".assembly-lines/careful/machines/$name")
 
     @Given("every machine runs pi")
     fun realMachines() = with(context) {
@@ -25,7 +25,7 @@ class RealAgentSteps(private val context: FactoryContext) {
         val provider = System.getenv("REAL_AGENT_PROVIDER") ?: settings["defaultProvider"]?.jsonPrimitive?.content ?: "anthropic"
         val model = System.getenv("REAL_AGENT_MODEL") ?: settings["defaultModel"]?.jsonPrimitive?.content
         for (name in listOf("planner", "doer", "validator", "plan-updater")) {
-            File("assembly-lines/careful/machines/$name/AGENTS.md").copyTo(File(folder(name), "AGENTS.md"), overwrite = true)
+            File("../tetris/tetris-005/.assembly-lines/careful/machines/$name/AGENTS.md").copyTo(File(folder(name), "AGENTS.md"), overwrite = true)
             File(folder(name), "machine.json").writeText(buildJsonObject {
                 put("harness", "pi")
                 put("provider", provider)

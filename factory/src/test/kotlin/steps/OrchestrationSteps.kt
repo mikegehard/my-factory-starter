@@ -33,7 +33,7 @@ class OrchestrationSteps(private val context: FactoryContext) {
 
     @Then("each new work commit contains the work for one task")
     fun oneTaskPerCommit() = with(context) {
-        val products = workCommits().map { hash -> files(hash).filterNot { it.endsWith(".factory/plan.md") } }
+        val products = workCommits().map { hash -> files(hash).filterNot { it.contains(".assembly-lines/") } }
         assertTrue(products.all { it.size == 1 }, products.toString())
         kotlin.test.assertEquals(setOf("alpha.txt", "beta.txt", "gamma.txt"),
             products.flatten().map { it.substringAfterLast('/') }.toSet())

@@ -43,14 +43,3 @@ val cucumber by tasks.registering(JavaExec::class) {
 tasks.test {
     dependsOn(cucumber)
 }
-
-distributions {
-    main {
-        contents {
-            from("assembly-lines") {
-                into("assembly-lines")
-                include("*/assembly-line.dot", "*/machines/*/AGENTS.md", "*/machines/*/machine.json", "*/machines/*/.gitignore", "*/machines/*/CLAUDE.md", "*/machines/*/config.toml")
-            }
-        }
-    }
-}

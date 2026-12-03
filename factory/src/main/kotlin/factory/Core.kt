@@ -9,7 +9,9 @@ import kotlinx.serialization.json.booleanOrNull
 
 internal data class Options(
     val target: String,
-    val seed: String,
+    val seed: String?,
+    val run: String,
+    val line: String?,
     val maxAttempts: Int
 )
 internal sealed interface ValidationResult {
@@ -27,7 +29,9 @@ internal fun parseOptions(args: List<String>): Result<Options> = runCatching {
 
     Options(
         target = requireNotNull(option("--target")) { "a target is required" },
-        seed = requireNotNull(option("--seed")) { "there is no seed" },
+        seed = option("--seed"),
+        run = requireNotNull(option("--run")) { "a run is required" },
+        line = option("--line"),
         maxAttempts = option("--max-attempts")?.let {
             requireNotNull(it.toIntOrNull()?.takeIf { count -> count > 0 }) { "max-attempts must be a positive integer" }
         } ?: 3

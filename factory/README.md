@@ -1,9 +1,8 @@
 # Kotlin factory
 
 Requires JDK 21 and Git; the test doubles also require Python 3.
-The Gradle wrapper downloads Gradle on its first run.
 
-Run the homework examples without calling real agents:
+Run the homework suite without real agents:
 
 ```sh
 cd factory
@@ -11,82 +10,61 @@ cd factory
 ```
 
 Fetched acceptance criteria live in `spec/features/`; additional local
-acceptance scenarios and regressions live in `src/test/resources/features/`.
-The plan workflow scenarios are tagged `@additional`; run them with
-`./gradlew cucumber -Ptags=@additional`.
-Step definitions share one
-`FactoryContext` per scenario. External test machines live in test resources.
+scenarios live in `src/test/resources/features/`. Test machines live in
+`src/test/resources/agents/`, outside the factory implementation.
 
-## Homework 004: the assembly line
+## Homework 005: runs and targets
+
+Each target holds its lines in `.assembly-lines/<line>/`: the graph,
+`machines/`, and `runs/<name>/`. Each run keeps `settings.json`, `plan.md`,
+and whatever notes, artifacts or logs its machines produce. The factory
+stores no run state in its own folder and never reads the plan.
+
+The previous careful line has moved to `tetris/tetris-005/.assembly-lines/`.
+A quick line is also provided, with validation removed. Each line has its
+own machine configuration and ignored login files, copied with the line.
+Both currently use the existing plan-updater workflow: the planner creates
+and checks the plan, and the updater records rejected findings or marks
+accepted work done. Lines may also route accepted work directly to the
+planner; the factory tells it when the task has been committed.
 
 From the repository root:
 
 ```sh
-bin/factory --check-line
-bin/factory --seed tetris/spec.md --target tetris/tetris-004
-npm --prefix tetris/tetris-004 start
+bin/factory --check-line tetris/tetris-005/.assembly-lines/careful
+bin/factory --run tetris --target tetris/tetris-005 --line careful --seed tetris/spec.md
+bin/factory --run tetris --target tetris/tetris-005
+npm --prefix tetris/tetris-005 start
 ```
 
-The factory reads its one line in `assembly-lines/careful/assembly-line.dot`
-and follows its edges from `start` to `finish`. An unlabelled edge always
-routes; `complete` tests a result field for true and `not complete` tests it
-for false. Fields named by outgoing edges are requested in machine prompts.
-The CLI runs the whole line; `--all` is no longer needed.
+The first invocation saves the line and absolute seed path. Later invocations
+need only the target and run name. A different line or seed is refused.
+Use `--max-attempts 5` to change the per-task retry budget for an invocation.
 
-Each machine's configuration and ignored login live beside the graph, under
-`assembly-lines/careful/machines/<name>/`. All four currently use Pi. When
-naming a Pi provider explicitly, also supply a model. Each machine receives
-its own instructions and runs in the target, isolated from other instruction
-files. Only the target's files are staged and committed.
+Work commits include only the selected target's product files. Run state
+is committed separately, including when an invocation fails. Other lines,
+runs, machine configuration and unrelated staged changes are left alone.
 
-## Local workflow contract
-
-The assembly line follows this repeatable flow:
-
-```dot
-digraph assembly_line {
-  start -> planner
-  planner -> finish [label="complete"]
-  planner -> doer   [label="not complete"]
-  doer -> validator
-  validator -> "plan-updater"
-  "plan-updater" -> planner
-}
-```
-
-`planner` creates the initial plan from the seed only if the plan is missing.
-On every visit it determines whether all tasks and subtasks are done. It
-preserves an existing plan, including its tasks, completion marks, and
-findings. It does not record validation results.
-
-`plan-updater` maintains the plan after validation: rejected findings become
-unfinished subtasks without duplicates; accepted work is marked done after
-it has been committed. The doer implements the next unfinished task without
-changing the plan. The validator reviews current changes through the lens
-**clarity of intent and workflow**.
-
-Every review follows the same edge to the plan updater, then loops back to
-the planner. A completed plan goes straight to finish. Rerunning a completed
-target leaves its plan and product unchanged and makes no new commits.
-
-To run this flow without a validator, connect `doer -> "plan-updater"`.
-The updater then records the work as accepted without validation.
-
-The factory still owns the attempt limit, defaulting to three attempts per
-task. Rejected findings are printed and recorded in the plan before stopping,
-including on the final attempt. The limit is checked after recording. Rerunning the same target resumes its plan:
+To build a different seed, write `snake/spec.md`, then copy a line without
+its runs:
 
 ```sh
-bin/factory --seed tetris/spec.md --target tetris/tetris-004 --max-attempts 5
+mkdir -p snake/snake1/.assembly-lines
+cp -r tetris/tetris-005/.assembly-lines/quick snake/snake1/.assembly-lines/
+rm -rf snake/snake1/.assembly-lines/quick/runs
+bin/factory --run snake --target snake/snake1 --line quick --seed snake/spec.md
 ```
 
-`Core.kt` contains prompts and result parsing, `AssemblyLine.kt` reads and
-routes the graph, and `Main.kt` runs machines and Git. Machines' results are
-the last JSON line of their answers. The factory never reads the plan.
+Machines use Pi by default or the harness in their `machine.json`. Each
+uses its own instructions, login and model configuration. When specifying
+a Pi provider, also supply its model. Machine logins are ignored by Git.
 
-Optional real-agent examples require Pi and its login or provider API key:
+Optional real-agent examples require Pi and a login or provider API key:
 
 ```sh
 cd factory
 ./gradlew cucumber -Ptags=@real-agent
 ```
+
+`Core.kt` contains prompts and result parsing, `AssemblyLine.kt` reads and
+routes the graph, and `Main.kt` resolves runs and drives machines and Git.

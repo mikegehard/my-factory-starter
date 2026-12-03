@@ -57,7 +57,9 @@ class TargetSteps(private val context: FactoryContext) {
     @Given("the target is outside any Git repository")
     fun standalone() = with(context) {
         outside = Files.createTempDirectory("standalone-generation-").toFile()
+        val oldTarget = target
         target = File(outside, "generation")
+        oldTarget.copyRecursively(target)
     }
 
     @Then("the target is a Git repository")

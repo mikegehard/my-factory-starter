@@ -23,9 +23,7 @@ internal data class AssemblyLine(val folder: File, val edges: List<Edge>) {
     }
 }
 
-internal fun readAssemblyLine(home: File): AssemblyLine {
-    val folder = File(home, "assembly-lines").listFiles()?.singleOrNull { it.isDirectory }
-    requireNotNull(folder) { "factory requires one assembly line" }
+internal fun readAssemblyLine(folder: File): AssemblyLine {
     val graph = File(folder, "assembly-line.dot").readText()
     // The line uses directed DOT edges with optional result-field labels.
     val id = "(?:[A-Za-z_][A-Za-z_0-9]*|\"[^\"]+\")"
