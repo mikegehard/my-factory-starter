@@ -1,0 +1,12 @@
+{
+  "name": "terminal-tetris",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "tsc -p tsconfig.json && node dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
+  }
+}
