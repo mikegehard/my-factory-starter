@@ -24,7 +24,7 @@ class RealAgentSteps(private val context: FactoryContext) {
         val settings = if (settingsFile.isFile) Json.parseToJsonElement(settingsFile.readText()).jsonObject else JsonObject(emptyMap())
         val provider = System.getenv("REAL_AGENT_PROVIDER") ?: settings["defaultProvider"]?.jsonPrimitive?.content ?: "anthropic"
         val model = System.getenv("REAL_AGENT_MODEL") ?: settings["defaultModel"]?.jsonPrimitive?.content
-        for (name in listOf("planner", "doer", "validator")) {
+        for (name in listOf("planner", "doer", "validator", "plan-updater")) {
             File("assembly-lines/careful/machines/$name/AGENTS.md").copyTo(File(folder(name), "AGENTS.md"), overwrite = true)
             File(folder(name), "machine.json").writeText(buildJsonObject {
                 put("harness", "pi")

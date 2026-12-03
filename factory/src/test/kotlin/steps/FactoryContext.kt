@@ -24,6 +24,7 @@ class FactoryContext {
     var chooseSeed = true
     var chooseTarget = true
     val extraArgs = mutableListOf<String>()
+    var callsBeforeRun = 0
     var exitCode = -1
     var output = ""
     var before = emptyList<String>()
@@ -80,6 +81,8 @@ class FactoryContext {
     }
 
     fun runFactory() {
+        val calls = File(workspace, "agent-calls")
+        callsBeforeRun = if (calls.isFile) calls.readLines().size else 0
         before = commits()
         val command = mutableListOf(
             File(workspace, "factory/bin/factory").absolutePath,
@@ -106,7 +109,7 @@ class FactoryContext {
     }
 
 
-    fun allDone() { assertTrue(plan.readLines().isNotEmpty() && plan.readLines().all { it.startsWith("- [x] ") }, plan.readText()) }
+    fun allDone() { assertTrue(plan.readLines().isNotEmpty() && plan.readLines().all { it.trimStart().startsWith("- [x] ") }, plan.readText()) }
 
     fun committedPlan() {
         kotlin.test.assertEquals(plan.readText().trimEnd(), git("show", "HEAD:./.factory/plan.md"))

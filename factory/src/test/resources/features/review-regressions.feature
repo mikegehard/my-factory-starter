@@ -20,13 +20,13 @@ Feature: Factory review regressions
     And there are no new commits
 
     Examples:
-      | result                                    |
-      | {"complete":false,"action":"stop"}        |
-      | {"complete":true,"action":"do-task"}      |
-      | {"complete":true,"action":"plan-created"} |
-      | {"complete":false,"action":"unknown"}     |
-      | {"complete":false}                        |
-      | {"action":"do-task"}                      |
+      | result               |
+      | {"complete":"false"} |
+      | {"complete":null}    |
+      | {"complete":0}       |
+      | {"complete":[]}      |
+      | {}                   |
+      | {"action":"do-task"} |
 
   Scenario Outline: Invalid validator outcomes cannot approve the work
     Given the validator answers with this result
@@ -81,6 +81,7 @@ Feature: Factory review regressions
 
   Scenario: Pi receives an explicit provider and model
     Given pi is configured with provider "openai" and model "example-model"
+    And no plan
     When the factory runs
     Then every pi call selects provider "openai" and model "example-model"
 
@@ -100,11 +101,11 @@ Feature: Factory review regressions
     When the factory runs
     Then pi selects provider "openai" or the factory reports an unsupported configuration
 
-  Scenario: The planner owns plan changes across rejected and accepted work
+  Scenario: The plan updater owns plan changes across rejected and accepted work
     Given the validator is not satisfied the first time
     When the factory runs
-    Then the planner receives inspection, rejection, and acceptance in order
-    And only the planner changes the plan
+    Then the plan updater receives rejection and acceptance in order
+    And only the plan updater changes an existing plan
 
   Scenario: Rejection is recorded even when the task cannot retry
     Given the validator returns a distinct finding on every attempt
@@ -112,4 +113,4 @@ Feature: Factory review regressions
     When the factory runs
     Then it reports that a task hit its limit
     And the last finding is an unfinished subtask in the plan
-    And only the planner changes the plan
+    And only the plan updater changes an existing plan

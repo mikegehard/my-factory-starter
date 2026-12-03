@@ -10,8 +10,11 @@ cd factory
 ./gradlew test
 ```
 
-Fetched acceptance criteria live in `spec/features/`; local regression
-features live in `src/test/resources/features/`. Step definitions share one
+Fetched acceptance criteria live in `spec/features/`; additional local
+acceptance scenarios and regressions live in `src/test/resources/features/`.
+The plan workflow scenarios are tagged `@additional`; run them with
+`./gradlew cucumber -Ptags=@additional`.
+Step definitions share one
 `FactoryContext` per scenario. External test machines live in test resources.
 
 ## Homework 004: the assembly line
@@ -31,27 +34,47 @@ for false. Fields named by outgoing edges are requested in machine prompts.
 The CLI runs the whole line; `--all` is no longer needed.
 
 Each machine's configuration and ignored login live beside the graph, under
-`assembly-lines/careful/machines/<name>/`. All three currently use Pi. When
+`assembly-lines/careful/machines/<name>/`. All four currently use Pi. When
 naming a Pi provider explicitly, also supply a model. Each machine receives
 its own instructions and runs in the target, isolated from other instruction
 files. Only the target's files are staged and committed.
 
-The default graph sends both accepted and rejected reviews to the planner.
-The planner alone edits the plan: `InspectPlan` creates or inspects it,
-`WorkRejected(findings)` records unfinished subtasks, and `WorkAccepted`
-marks committed work done. A rejected review returns through the planner to
-the doer; it neither completes the task nor commits rejected work. This
-makes the feedback handoff explicit in the graph. The doer implements the
-next task without editing the plan. The validator reviews current changes
-through the lens **clarity of intent and workflow**.
+## Local workflow contract
 
-To run without a validator, replace the doer/validator edges with
-`doer -> planner` and remove the validator edges. The factory loads and
-checks login only for machines named by the graph.
+The assembly line follows this repeatable flow:
+
+```dot
+digraph assembly_line {
+  start -> planner
+  planner -> finish [label="complete"]
+  planner -> doer   [label="not complete"]
+  doer -> validator
+  validator -> "plan-updater"
+  "plan-updater" -> planner
+}
+```
+
+`planner` creates the initial plan from the seed only if the plan is missing.
+On every visit it determines whether all tasks and subtasks are done. It
+preserves an existing plan, including its tasks, completion marks, and
+findings. It does not record validation results.
+
+`plan-updater` maintains the plan after validation: rejected findings become
+unfinished subtasks without duplicates; accepted work is marked done after
+it has been committed. The doer implements the next unfinished task without
+changing the plan. The validator reviews current changes through the lens
+**clarity of intent and workflow**.
+
+Every review follows the same edge to the plan updater, then loops back to
+the planner. A completed plan goes straight to finish. Rerunning a completed
+target leaves its plan and product unchanged and makes no new commits.
+
+To run this flow without a validator, connect `doer -> "plan-updater"`.
+The updater then records the work as accepted without validation.
 
 The factory still owns the attempt limit, defaulting to three attempts per
 task. Rejected findings are printed and recorded in the plan before stopping,
-including on the final attempt. Rerunning the same target resumes its plan:
+including on the final attempt. The limit is checked after recording. Rerunning the same target resumes its plan:
 
 ```sh
 bin/factory --seed tetris/spec.md --target tetris/tetris-004 --max-attempts 5

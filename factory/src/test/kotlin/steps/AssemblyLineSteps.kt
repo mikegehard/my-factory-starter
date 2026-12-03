@@ -16,8 +16,9 @@ class AssemblyLineSteps(private val context: FactoryContext) {
 
     @Given("the validator has been taken out, so the doer goes straight to the planner")
     fun withoutValidator() {
+        val next = if ("\"plan-updater\" ->" in line.readText()) "\"plan-updater\"" else "planner"
         line.writeText(line.readText()
-            .replace("doer -> validator", "doer -> planner")
+            .replace("doer -> validator", "doer -> $next")
             .lineSequence().filterNot { it.trimStart().startsWith("validator ->") }.joinToString("\n"))
         File(line.parentFile, "machines/validator").deleteRecursively()
     }
@@ -41,7 +42,7 @@ class AssemblyLineSteps(private val context: FactoryContext) {
         val roles = File(context.workspace, "agent-calls").readLines().map {
             Json.parseToJsonElement(it).jsonObject.getValue("role").jsonPrimitive.content
         }
-        assertEquals(listOf("planner", "doer", "validator", "doer", "validator", "planner"), roles.take(6))
+        assertEquals(listOf("planner", "doer", "validator", "doer", "validator", "plan-updater"), roles.take(6))
         assertTrue("Clock cannot be controlled in tests." in context.prompts("doer")[1])
     }
 
@@ -59,7 +60,13 @@ class AssemblyLineSteps(private val context: FactoryContext) {
 
     @Given("the edges from validator are labelled {string} and {string}")
     fun labels(positive: String, negative: String) {
-        line.writeText(line.readText().replace("not satisfied", negative).replace("\"satisfied\"", "\"$positive\""))
+        // An unconditional validator edge can be split into the two result routes.
+        val graph = line.readLines().flatMap { edge ->
+            if (edge.trimStart().startsWith("validator ->") && "label=" !in edge) {
+                listOf("$edge [label=\"satisfied\"]", "$edge [label=\"not satisfied\"]")
+            } else listOf(edge)
+        }.joinToString("\n")
+        line.writeText(graph.replace("not satisfied", negative).replace("\"satisfied\"", "\"$positive\""))
     }
 
     @Then("it reports that the result of validator has no field {string}")

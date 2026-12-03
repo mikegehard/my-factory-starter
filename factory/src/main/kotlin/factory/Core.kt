@@ -16,37 +16,9 @@ internal sealed interface ValidationResult {
     data object Satisfied : ValidationResult
     data class Rejected(val findings: JsonArray) : ValidationResult
 }
-internal sealed interface PlannerEvent {
-    data object InspectPlan : PlannerEvent
-    data class WorkRejected(val findings: JsonArray) : PlannerEvent
-    data object WorkAccepted : PlannerEvent
-}
-internal sealed interface PlannerResult {
-    val isComplete: Boolean get() = this == PlanComplete
-
-    data object PlanCreated : PlannerResult
-    data object WorkRemaining : PlannerResult
-    data object PlanComplete : PlannerResult
-}
-
-internal fun PlannerResult.toJson(): JsonObject = kotlinx.serialization.json.buildJsonObject {
-    put("complete", JsonPrimitive(this@toJson.isComplete))
-    put("action", JsonPrimitive(when (this@toJson) {
-        PlannerResult.PlanCreated -> "plan-created"
-        PlannerResult.WorkRemaining -> "do-task"
-        PlannerResult.PlanComplete -> "stop"
-    }))
-}
-
-internal fun PlannerEvent.toJson(): JsonObject = kotlinx.serialization.json.buildJsonObject {
-    when (val event = this@toJson) {
-        PlannerEvent.InspectPlan -> put("type", JsonPrimitive("InspectPlan"))
-        is PlannerEvent.WorkRejected -> {
-            put("type", JsonPrimitive("WorkRejected"))
-            put("findings", event.findings)
-        }
-        PlannerEvent.WorkAccepted -> put("type", JsonPrimitive("WorkAccepted"))
-    }
+internal fun ValidationResult.toJson(): JsonObject = kotlinx.serialization.json.buildJsonObject {
+    put("satisfied", JsonPrimitive(this@toJson is ValidationResult.Satisfied))
+    put("findings", (this@toJson as? ValidationResult.Rejected)?.findings ?: JsonArray(emptyList()))
 }
 
 internal fun parseOptions(args: List<String>): Result<Options> = runCatching {
@@ -62,11 +34,17 @@ internal fun parseOptions(args: List<String>): Result<Options> = runCatching {
     )
 }
 
-internal fun plannerPrompt(seedPath: String, planPath: String, event: PlannerEvent): String = """
+internal fun plannerPrompt(seedPath: String, planPath: String): String = """
     Machine: planner
-    Event: ${event.toJson()}
-    Read the seed at $seedPath. Keep your plan at $planPath.
-    End with one line of JSON containing boolean "complete" and "action": "plan-created", "do-task", or "stop".
+    Read the seed at $seedPath and the plan at $planPath.
+    End with one JSON line containing boolean "complete".
+""".trimIndent()
+
+internal fun planUpdaterPrompt(planPath: String, validation: ValidationResult): String = """
+    Machine: plan-updater
+    Record the validation result in the plan at $planPath.
+    Validation: ${validation.toJson()}
+    End with one JSON line containing boolean "recorded".
 """.trimIndent()
 
 internal fun doerPrompt(seedPath: String, planPath: String, findings: JsonArray): String = """
@@ -92,21 +70,6 @@ internal fun parseValidationResult(answer: String, field: String = "satisfied"):
         require(findings.isEmpty()) { error }
         ValidationResult.Satisfied
     } else ValidationResult.Rejected(findings)
-}
-
-internal fun parsePlannerResult(answer: String): Result<PlannerResult> = runCatching {
-    val error = "could not read the planner's result"
-    val result = requireNotNull(lastJsonLine(answer)) { error }
-    val complete = requireNotNull(booleanField(result, "complete")) { error }
-    val action = ((result as? JsonObject)?.get("action") as? JsonPrimitive)?.content
-    val outcome = when (action) {
-        "plan-created" -> PlannerResult.PlanCreated
-        "do-task" -> PlannerResult.WorkRemaining
-        "stop" -> PlannerResult.PlanComplete
-        else -> throw IllegalArgumentException(error)
-    }
-    require(complete == outcome.isComplete) { error }
-    outcome
 }
 
 internal fun lastJsonLine(answer: String): JsonElement? = answer.lineSequence().mapNotNull { line ->

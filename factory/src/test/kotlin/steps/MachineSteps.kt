@@ -26,7 +26,7 @@ class MachineSteps(private val context: FactoryContext) {
 
     @Given("no harness is chosen for the validator")
     fun noValidatorHarness() = with(context) {
-        for (name in listOf("planner", "doer", "validator")) {
+        for (name in listOf("planner", "doer", "validator", "plan-updater")) {
             val folder = File(workspace, "factory/assembly-lines/careful/machines/$name").apply { mkdirs() }
             File(folder, "machine.json").writeText(
                 if (name == "validator") "{}" else """{"harness":"$harness"}"""

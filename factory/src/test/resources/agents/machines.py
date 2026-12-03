@@ -10,7 +10,7 @@ import sys
 sys.stdin.read()  # pi also waits for EOF on piped input.
 prompt = sys.argv[-1]
 role = prompt.splitlines()[0].removeprefix('Machine: ')
-assert role in ('planner', 'doer', 'validator'), f'Unknown machine: {role}'
+assert role in ('planner', 'doer', 'validator', 'plan-updater'), f'Unknown machine: {role}'
 log = Path(os.environ['AGENT_CALLS'])
 previous = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 folder = Path(os.environ.get('PI_CODING_AGENT_DIR') or os.environ.get('CLAUDE_CONFIG_DIR') or os.environ.get('CODEX_HOME'))
@@ -42,16 +42,21 @@ if role == 'planner':
     if 'PLANNER_RESULT' in os.environ:
         print(os.environ['PLANNER_RESULT'])
         sys.exit(0)
-    event = json.loads(prompt.split('Event: ', 1)[1].splitlines()[0])
-    created = not plan.exists()
-    if created:
+    if not plan.exists():
         plan.parent.mkdir(parents=True, exist_ok=True)
         plan.write_text('alpha is waiting; beta is waiting.\n' if prose else '- [ ] alpha\n- [ ] beta\n')
-    elif event['type'] == 'WorkAccepted':
+    result(complete=not pending())
+elif role == 'plan-updater':
+    if 'PLAN_UPDATER_RESULT' in os.environ:
+        print(os.environ['PLAN_UPDATER_RESULT'])
+        sys.exit(0)
+    validation = json.loads(prompt.split('Validation: ', 1)[1].splitlines()[0])
+    if validation['satisfied']:
         task = pending()[0]
         product = os.environ.get('PRODUCT_FILE', f'{task}.txt')
         committed = subprocess.run(['git', 'show', f'HEAD:./{product}'], text=True, capture_output=True, check=True)
-        assert committed.stdout == Path(product).read_text(), 'Planner called before work was committed'
+        call['work_committed'] = committed.stdout == Path(product).read_text()
+        assert call['work_committed'], 'Plan updater called before work was committed'
         if prose:
             plan.write_text(plan.read_text().replace(f'{task} is waiting', f'{task} is finished'))
         else:
@@ -62,17 +67,16 @@ if role == 'planner':
                 if lines[index].startswith('- ['): break
                 lines[index] = lines[index].replace('- [ ]', '- [x]', 1)
             plan.write_text('\n'.join(lines) + '\n')
-    elif event['type'] == 'WorkRejected':
+    else:
         assert not prose, 'Feedback prose fixture is not configured'
         task = pending()[0]
         lines = plan.read_text().splitlines()
         parent = lines.index(f'- [ ] {task}')
-        for finding in event['findings']:
+        for finding in validation['findings']:
             if not any(line.strip()[6:] == finding for line in lines[parent + 1:] if line.startswith('  - [')):
                 lines.insert(parent + 1, f'  - [ ] {finding}')
         plan.write_text('\n'.join(lines) + '\n')
-    complete = not pending()
-    result(complete=complete, action='stop' if complete else 'plan-created' if created else 'do-task')
+    result(recorded=True)
 elif role == 'doer':
     assert os.environ.get('DOER_BEHAVIOR') == 'next'
     if os.environ.get('DOER_UNAVAILABLE') == 'yes':
@@ -97,6 +101,12 @@ else:
         sys.exit(0)
     count = sum(call['role'] == 'validator' for call in previous)
     satisfied = os.environ.get('VALIDATION') != 'never' and not (os.environ.get('VALIDATION') == 'retry' and count == 0)
+    if 'REJECTIONS_PER_TASK' in os.environ:
+        task = pending()[0]
+        count_for_task = sum(c['role'] == 'validator' and
+                             next((line[6:] for line in (c['plan_before'] or '').splitlines()
+                                   if line.startswith('- [ ] ')), None) == task for c in previous)
+        satisfied = count_for_task >= int(os.environ['REJECTIONS_PER_TASK'])
     if os.environ.get('AGENT_CHAT'):
         print('{"satisfied": false, "findings": ["obsolete finding"]}')
         print(os.environ['AGENT_CHAT'])

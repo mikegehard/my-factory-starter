@@ -1,7 +1,6 @@
-You alone edit the plan at the supplied path. Interpret its current state together with the supplied event.
-If no plan exists, create a few tasks from the seed without product work; report action "plan-created" and complete false.
-InspectPlan: inspect an existing plan without changing it.
-WorkRejected: add each finding as an unfinished subtask under the current task. Keep the parent unfinished; do not add top-level tasks or duplicate findings already recorded.
-WorkAccepted: the current task's work has passed validation and been committed. Mark that task and its subtasks done.
-After updating an existing plan, report action "do-task" and complete false if unfinished work remains, or action "stop" and complete true if everything is done.
+Read the seed and the plan at the supplied paths.
+If no plan exists, create a few concrete tasks directed at implementing the seed, without product work.
+If a plan exists, preserve it exactly: do not change tasks, completion marks, subtasks, or findings.
+Report complete true only when every task and subtask is done; otherwise report complete false.
+Validation results are recorded by the plan updater, not by you.
 Never change product files or stage or commit anything.

@@ -37,7 +37,8 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
     @Then("the final finding from review {int} is reported")
     fun finalFinding(review: Int) {
         assertTrue(finding(review) in context.output,
-            "The operator needs the final review to understand why the pass stopped.\n${context.output}")
+            "The operator needs the final review to understand why the task stopped.\n${context.output}")
+        assertTrue("  - [ ] ${finding(review)}" in context.plan.readText(), context.plan.readText())
     }
 
     @When("the validator is satisfied and the factory resumes")
@@ -69,30 +70,23 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
     @Then("the target has no uncommitted retry state")
     fun cleanTarget() { context.cleanTarget() }
 
-    private fun event(call: JsonObject) = Json.parseToJsonElement(
-        call.getValue("prompt").jsonPrimitive.content.substringAfter("Event: ").lineSequence().first()
-    ).jsonObject
-
-    @Then("the planner receives inspection, rejection, and acceptance in order")
-    fun plannerEvents() {
+    @Then("the plan updater receives rejection and acceptance in order")
+    fun recordedReviews() {
         assertEquals(0, context.exitCode, context.output)
-        val calls = File(context.workspace, "agent-calls").readLines().map { Json.parseToJsonElement(it).jsonObject }
-        assertEquals(listOf("planner", "doer", "validator", "planner", "doer", "validator", "planner"),
-            calls.take(7).map { it.getValue("role").jsonPrimitive.content })
-        val events = context.machineCalls("planner").take(3).map { event(it) }
-        assertEquals(listOf("InspectPlan", "WorkRejected", "WorkAccepted"),
-            events.map { it.getValue("type").jsonPrimitive.content })
-        assertEquals(JsonArray(listOf(JsonPrimitive("Clock cannot be controlled in tests."))),
-            events[1].getValue("findings"))
+        val reviews = context.prompts("plan-updater").map {
+            Json.parseToJsonElement(it.substringAfter("Validation: ").lineSequence().first()).jsonObject
+        }
+        assertEquals(listOf(false, true, true, true), reviews.map { it.getValue("satisfied").jsonPrimitive.boolean })
+        assertEquals(JsonArray(listOf(JsonPrimitive("Clock cannot be controlled in tests."))), reviews.first()["findings"])
         val retry = context.machineCalls("doer")[1].getValue("plan_before").jsonPrimitive.content
         assertTrue("  - [ ] Clock cannot be controlled in tests." in retry, retry)
         assertTrue("  - [x] Clock cannot be controlled in tests." in context.plan.readText())
     }
 
-    @Then("only the planner changes the plan")
-    fun plannerOwnsPlan() {
-        assertTrue(context.machineCalls("planner").any { it["plan_before"] != it["plan_after"] })
-        for (role in listOf("doer", "validator")) {
+    @Then("only the plan updater changes an existing plan")
+    fun planUpdaterOwnsPlan() {
+        assertTrue(context.machineCalls("plan-updater").any { it["plan_before"] != it["plan_after"] })
+        for (role in listOf("planner", "doer", "validator")) {
             val calls = context.machineCalls(role)
             assertTrue(calls.isNotEmpty(), "$role was never called")
             calls.forEach { assertEquals(it["plan_before"], it["plan_after"], "$role edited the plan") }
@@ -105,7 +99,7 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
     }
 
     private fun configurePi(provider: String, model: String?) {
-        for (role in listOf("planner", "doer", "validator")) {
+        for (role in listOf("planner", "doer", "validator", "plan-updater")) {
             File(context.workspace, "factory/assembly-lines/careful/machines/$role/machine.json").writeText(buildJsonObject {
                 put("harness", "pi")
                 put("provider", provider)
@@ -120,7 +114,7 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
     @Given("pi is configured with provider {string} without a model")
     fun providerOnly(provider: String) { configurePi(provider, null) }
 
-    private fun calls() = listOf("planner", "doer", "validator").flatMap { context.machineCalls(it) }
+    private fun calls() = listOf("planner", "doer", "validator", "plan-updater").flatMap { context.machineCalls(it) }
 
     private fun argument(call: JsonObject, flag: String): String? {
         val args = call.getValue("args").jsonArray.map { it.jsonPrimitive.content }
@@ -131,7 +125,7 @@ class ReviewRegressionSteps(private val context: FactoryContext) {
     @Then("every pi call selects provider {string} and model {string}")
     fun configuredSelection(provider: String, model: String) {
         assertEquals(0, context.exitCode, context.output)
-        for (role in listOf("planner", "doer", "validator")) {
+        for (role in listOf("planner", "doer", "validator", "plan-updater")) {
             val calls = context.machineCalls(role)
             assertTrue(calls.isNotEmpty(), "$role was never called")
             calls.forEach {

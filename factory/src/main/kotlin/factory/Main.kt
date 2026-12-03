@@ -31,8 +31,7 @@ private fun runAssemblyLine(
     maxAttempts: Int
 ) {
     var node = line.next("start", JsonObject(emptyMap()))
-    var findings = JsonArray(emptyList())
-    var plannerEvent: PlannerEvent = PlannerEvent.InspectPlan
+    var validation: ValidationResult? = null
     var attempts = 0
     val plan = File(target, ".factory/plan.md")
 
@@ -41,57 +40,73 @@ private fun runAssemblyLine(
         val fields = line.fields(node)
         val result = when (node) {
             "planner" -> {
-                val event = plannerEvent
-                val answer = callAgent(target, machine, plannerPrompt(seed.path, plan.path, event), fields)
-                val decision = parsePlannerResult(answer).getOrElse { fail(it.message.orEmpty()) }
-                plannerEvent = PlannerEvent.InspectPlan
-                if (event is PlannerEvent.WorkRejected) {
-                    if (attempts >= maxAttempts) fail("task hit its limit ($maxAttempts attempts)")
-                } else commitTarget(target)
-                decision.toJson().also { println(it) }
+                println("Running planner: ensuring plan and checking completion")
+                val creatingPlan = !plan.isFile
+                val result = readResult(node, callAgent(target, machine, plannerPrompt(seed.path, plan.path), fields))
+                if (booleanField(result, "complete") == null) fail("could not read the planner's result")
+                if (creatingPlan) commitTarget(target)
+                println(result)
+                result
             }
             "doer" -> {
                 if (attempts >= maxAttempts) fail("task hit its limit ($maxAttempts attempts)")
                 attempts++
-                val answer = callAgent(target, machine, doerPrompt(seed.path, plan.path, findings), fields)
-                readResult(node, answer)
+                println("Running doer: attempt $attempts/$maxAttempts")
+                val findings = (validation as? ValidationResult.Rejected)?.findings ?: JsonArray(emptyList())
+                validation = null
+                readResult(node, callAgent(target, machine, doerPrompt(seed.path, plan.path, findings), fields))
             }
             "validator" -> {
+                println("Running validator: attempt $attempts/$maxAttempts")
                 val field = fields.firstOrNull() ?: "satisfied"
                 val answer = callAgent(target, machine, validatorPrompt(currentWork(target), field), fields)
                 val result = readResult(node, answer)
                 if (field != "satisfied" && result[field] == null) {
                     fail("result of $node has no field \"$field\"")
                 }
-                when (val review = parseValidationResult(answer, field).getOrElse { fail(it.message.orEmpty()) }) {
-                    ValidationResult.Satisfied -> {
-                        findings = JsonArray(emptyList())
-                        plannerEvent = PlannerEvent.WorkAccepted
-                    }
-                    is ValidationResult.Rejected -> {
-                        findings = review.findings
-                        System.err.println("Validator findings: $findings")
-                        plannerEvent = PlannerEvent.WorkRejected(findings)
-                    }
+                val review = parseValidationResult(answer, field).getOrElse { fail(it.message.orEmpty()) }
+                validation = review
+                when (review) {
+                    ValidationResult.Satisfied -> println("Validation satisfied")
+                    is ValidationResult.Rejected -> System.err.println("Validator findings: ${review.findings}")
                 }
                 result
             }
-            else -> readResult(node, callAgent(target, machine, """
-                Machine: $node
-                Read the seed at ${seed.path} and the plan at ${plan.path}.
-                End with one line of JSON containing boolean fields: ${fields.joinToString()}.
-            """.trimIndent()))
+            "plan-updater" -> {
+                // A line without validation accepts the doer's work unchecked.
+                val review = validation ?: ValidationResult.Satisfied
+                val accepted = review is ValidationResult.Satisfied
+                println("Running plan-updater: ${if (accepted) "accepted" else "rejected"} review ($attempts/$maxAttempts)")
+                if (accepted) commitTarget(target)
+                val result = acknowledgedResult(node,
+                    callAgent(target, machine, planUpdaterPrompt(plan.path, review), fields), "recorded")
+                println("Validation recorded in plan")
+                if (accepted) {
+                    commitTarget(target)
+                    attempts = 0
+                    validation = null
+                } else if (attempts >= maxAttempts) {
+                    fail("task hit its limit ($maxAttempts attempts)")
+                }
+                result
+            }
+            else -> {
+                println("Running $node")
+                readResult(node, callAgent(target, machine, """
+                    Machine: $node
+                    Read the seed at ${seed.path} and the plan at ${plan.path}.
+                    End with one line of JSON containing boolean fields: ${fields.joinToString()}.
+                """.trimIndent(), fields))
+            }
         }
-        val next = runCatching { line.next(node, result) }.getOrElse { fail(it.message.orEmpty()) }
-        if (next == "planner" && node != "planner" && plannerEvent !is PlannerEvent.WorkRejected) {
-            commitTarget(target)
-            plannerEvent = PlannerEvent.WorkAccepted
-            attempts = 0
-            findings = JsonArray(emptyList())
-        }
-        node = next
+        node = runCatching { line.next(node, result) }.getOrElse { fail(it.message.orEmpty()) }
     }
-    commitTarget(target)
+}
+
+private fun acknowledgedResult(machine: String, answer: String, field: String): JsonObject {
+    val result = readResult(machine, answer)
+    if (booleanField(result, field) != true) fail("could not read the ${machine}'s result")
+    return result
 }
 
 private fun readResult(machine: String, answer: String): JsonObject =

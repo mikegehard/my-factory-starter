@@ -1,0 +1,5 @@
+{
+  "provider": "openai-codex",
+  "harness": "pi",
+  "model": "gpt-6.2-sol"
+}

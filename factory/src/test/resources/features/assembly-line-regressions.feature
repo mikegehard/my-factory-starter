@@ -29,7 +29,8 @@ Feature: Routing follows the assembly line
         planner -> finish [label="complete"]
         doer -> validator
         validator -> doer [label="not satisfied"]
-        validator -> planner [label="satisfied"]
+        validator -> "plan-updater" [label="satisfied"]
+        "plan-updater" -> planner
       }
       """
     And the validator is not satisfied the first time
@@ -37,3 +38,11 @@ Feature: Routing follows the assembly line
     Then the first rejected review routes directly to the doer
     And the plan shows every task as done
     And there are three new work commits
+
+  Scenario: Each task gets its full attempt budget after the previous task is accepted
+    Given the attempt limit is 3
+    And the validator rejects the first two attempts of every task
+    When the factory runs
+    Then each task is accepted on its third attempt
+    And there are three new work commits
+    And the target has no uncommitted changes

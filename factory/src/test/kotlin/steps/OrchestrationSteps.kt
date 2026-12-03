@@ -49,10 +49,12 @@ class OrchestrationSteps(private val context: FactoryContext) {
 
     @Then("the planner was called before the doer")
     fun plannerFirst() = with(context) {
-        val firstPlanner = machineCalls("planner").first()
-        val firstDoer = machineCalls("doer").first()
-        assertTrue(firstPlanner["plan_before"].toString() == "null", firstPlanner.toString())
-        assertTrue(firstDoer["plan_before"].toString() != "null", firstDoer.toString())
+        val roles = java.io.File(workspace, "agent-calls").readLines().map {
+            kotlinx.serialization.json.Json.parseToJsonElement(it).let { value ->
+                (value as kotlinx.serialization.json.JsonObject).getValue("role").toString().trim('"')
+            }
+        }
+        assertTrue(roles.indexOf("planner") >= 0 && roles.indexOf("planner") < roles.indexOf("doer"), roles.toString())
     }
 
     @Then("there are no new work commits")

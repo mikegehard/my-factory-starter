@@ -34,7 +34,7 @@ val cucumber by tasks.registering(JavaExec::class) {
         "--plugin", "summary",
         "--tags", providers.gradleProperty("tags").getOrElse("not @real-agent"),
         // spec/features is fetched course content; repository instructions say not to edit it.
-        // Keep our regression features in src/test/resources/features so course updates stay separate.
+        // Keep additional scenarios and regressions in src/test/resources/features, separate from course updates.
         "spec/features", "src/test/resources/features"
     )
     providers.gradleProperty("example").orNull?.let { args("--name", it) }
