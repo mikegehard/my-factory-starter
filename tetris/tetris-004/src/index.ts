@@ -28,7 +28,7 @@ function play(): void {
   let frameFitsTerminal = false;
   let closed = false;
 
-  function updateTerminalFitAndRender(state = game.state): void {
+  function updateTerminalFitAndRender(state: GameState): void {
     const rows = frame(state);
     const columns = Math.max(...rows.map(row => row.length));
     frameFitsTerminal = stdout.rows >= rows.length && stdout.columns >= columns;
@@ -37,6 +37,10 @@ function play(): void {
       : `Resize to ${columns} cols x ${rows.length} rows (Q quits)`.slice(0, stdout.columns);
     // No trailing newline: the controls can occupy the terminal's last row.
     stdout.write(`\x1b[2J\x1b[H${content}`);
+  }
+
+  function onResize(): void {
+    updateTerminalFitAndRender(game.state);
   }
 
   function afterAction(): void {
@@ -73,7 +77,7 @@ function play(): void {
     clearInterval(gravity);
     stdin.off("keypress", onKey);
     stdin.off("end", cleanup);
-    stdout.off("resize", updateTerminalFitAndRender);
+    stdout.off("resize", onResize);
     process.off("SIGINT", onInterrupt);
     process.off("SIGTERM", onTerminate);
     process.off("SIGHUP", onHangup);
@@ -100,7 +104,7 @@ function play(): void {
   process.once("SIGHUP", onHangup);
   process.once("exit", cleanup);
   stdin.once("end", cleanup);
-  stdout.on("resize", updateTerminalFitAndRender);
+  stdout.on("resize", onResize);
   emitKeypressEvents(stdin);
   stdin.on("keypress", onKey);
   stdin.setRawMode(true);
