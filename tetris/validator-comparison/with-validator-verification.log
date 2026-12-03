@@ -1,0 +1,23 @@
+
+> terminal-tetris@1.0.0 build
+> tsc --project tsconfig.json
+
+✔ gravity moves without scoring; a blocked tick locks and spawns (2.15475ms)
+✔ soft drop scores only rows moved, not the step that locks (0.179042ms)
+✔ rotations and moves respect walls, with a kick when space is available (0.762708ms)
+✔ hard drops score two points per row and stop at locked cells (0.131292ms)
+✔ completed rows clear and award points (0.157666ms)
+✔ the O piece accepts rotation in both directions without changing (0.135292ms)
+✔ a blocked spawn ends the game without allowing further changes (0.216458ms)
+✔ play frame fits in 80×24 and overlays the active piece without locking it (0.66275ms)
+✔ startup rejects a 60×24 TTY before entering raw mode (17.345083ms)
+✔ game-over frame keeps the final board, score and quit control within 24 rows (0.423791ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 52.737416
+PTY smoke check passed: npm start at 80x24, opening frame, arrow-key input, hard drops to game over, Q exits with status 0 and restores cursor.

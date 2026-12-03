@@ -1,0 +1,27 @@
+Running planner: ensuring plan and checking completion
+{"complete":false}
+Running doer: attempt 1/3
+Running plan-updater: accepted review (1/3)
+Validation recorded in plan
+Running planner: ensuring plan and checking completion
+{"complete":false}
+Running doer: attempt 1/3
+Running plan-updater: accepted review (1/3)
+Validation recorded in plan
+Running planner: ensuring plan and checking completion
+{"complete":false}
+Running doer: attempt 1/3
+Running plan-updater: accepted review (1/3)
+Validation recorded in plan
+Running planner: ensuring plan and checking completion
+{"complete":false}
+Running doer: attempt 1/3
+Running plan-updater: accepted review (1/3)
+Validation recorded in plan
+Running planner: ensuring plan and checking completion
+{"complete":true}
+factory stopped
+
+real	5m33.824s
+user	0m29.975s
+sys	0m6.128s
