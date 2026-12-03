@@ -11,5 +11,5 @@
   - [x] Rename `fits` to `frameFitsTerminal` and document that the resize warning pauses gameplay (keyboard movement and gravity) while still allowing quitting (`src/index.ts:27–36,52,98–101`).
   - [x] Separate cleanup from exit-status selection. Register cleanup directly for `exit` and `end`, and have quit and signal handlers explicitly choose any needed exit status before cleanup (`src/index.ts:64–88`).
   - [x] Rename `render()` to `updateTerminalFitAndRender()` and update its callers, including the resize listener, to make clear that it also updates the flag that pauses keyboard movement and gravity. Preserve behavior (`src/index.ts:27-39,57,102,111-112`).
-- [ ] Verify `npm start` after dependency installation, test core gameplay and game-over behavior, and confirm the display stays within 24 rows during play and at game over.
-  - [ ] Require a snapshot in `updateTerminalFitAndRender()` and register a named `onResize` handler that explicitly passes `game.state`. Preserve behavior and leave the gravity timer unchanged (`src/index.ts:31,76,103`).
+- [x] Verify `npm start` after dependency installation, test core gameplay and game-over behavior, and confirm the display stays within 24 rows during play and at game over.
+  - [x] Require a snapshot in `updateTerminalFitAndRender()` and register a named `onResize` handler that explicitly passes `game.state`. Preserve behavior and leave the gravity timer unchanged (`src/index.ts:31,76,103`).
