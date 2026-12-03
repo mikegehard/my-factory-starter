@@ -43,13 +43,13 @@ export function runTerminalGame(): void {
   const wasRaw = stdin.isRaw;
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-  function redraw(): void {
+  function paint(frame: readonly string[]): void {
     // Erase to the end of each row so shorter text (e.g. on game over) replaces it.
-    stdout.write(`\x1b[H${renderFrame(game).map(row => `${row}\x1b[K`).join("\r\n")}`);
+    stdout.write(`\x1b[H${frame.map(row => `${row}\x1b[K`).join("\r\n")}`);
   }
 
   function redrawAndStopGravityIfGameOver(): void {
-    redraw();
+    paint(renderFrame(game));
     if (game.gameOver) clearInterval(gravity);
   }
 
@@ -88,7 +88,7 @@ export function runTerminalGame(): void {
   stdin.once("end", quit);
   for (const signal of signals) process.once(signal, quit);
   stdout.write("\x1b[?25l\x1b[2J");
-  redraw();
+  paint(initialFrame);
   const gravity = setInterval(() => {
     game.tick();
     redrawAndStopGravityIfGameOver();
