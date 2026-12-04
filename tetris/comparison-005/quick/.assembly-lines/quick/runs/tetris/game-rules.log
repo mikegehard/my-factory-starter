@@ -1,0 +1,7 @@
+
+> terminal-tetris@1.0.0 build
+> tsc -p tsconfig.json
+
+Passed: spawning, gravity, wall collision, rotation kick, floor collision and locking
+Passed: four-line clear, row compaction and scoring
+Passed: seven-piece bag, stack collisions, blocked spawn and no movement after game over

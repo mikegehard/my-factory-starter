@@ -1,0 +1,23 @@
+
+> terminal-tetris@1.0.0 test
+> npm run build && node --test test/game.test.cjs
+
+
+> terminal-tetris@1.0.0 build
+> tsc -p tsconfig.json
+
+✔ wall and floor collisions preserve the active piece (0.963333ms)
+✔ locked blocks prevent movement and stop a drop above the stack (0.121792ms)
+✔ clearing 1 row(s) compacts the board and awards 100 points (0.532708ms)
+✔ clearing 2 row(s) compacts the board and awards 300 points (0.1105ms)
+✔ clearing 3 row(s) compacts the board and awards 500 points (0.133708ms)
+✔ clearing 4 row(s) compacts the board and awards 800 points (0.090333ms)
+✔ a blocked spawn ends play and later inputs do not alter state (0.201541ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30.09025

@@ -1,0 +1,1 @@
+PASS: npm start in an 80x24 PTY, 24-row play and game-over frames, left arrow, hard drop, gravity, Q exit, and terminal restoration

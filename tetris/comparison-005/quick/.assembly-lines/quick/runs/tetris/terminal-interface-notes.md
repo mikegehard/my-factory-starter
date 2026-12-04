@@ -1,0 +1,3 @@
+Implemented the terminal interface in `src/index.ts` using Node TTY keypress events and ANSI alternate-screen rendering. Arrow keys move, rotate, and soft-drop; Space hard-drops; Q and Ctrl-C exit. Gravity runs every 500 ms and stops at game over. The display uses 20 board rows, two borders, one score/status row, and one controls row. Undersized terminals show a resize prompt and pause play.
+
+`terminal-interface.log` records the `npm start` smoke check in an 80-column, 24-row PTY. It verified movement, hard drop, gravity, 24-row play and game-over frames, and restoration of the screen, cursor, and input settings on Q. No validator findings were supplied.

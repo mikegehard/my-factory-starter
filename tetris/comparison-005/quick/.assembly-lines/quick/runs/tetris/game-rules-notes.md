@@ -1,0 +1,3 @@
+Implemented the first unfinished plan task in `src/game.ts`. The terminal interface can render `board` (locked cells) plus `activeKind` and `activeCells`, use `tick()` for timed gravity or soft drop, and call `move()`, `rotate()`, and `hardDrop()` for input. `gameOver` becomes true after a blocked spawn. The engine uses a shuffled seven-piece bag and awards 100/300/500/800 points for clearing one through four lines at once.
+
+`npm run build` and the focused engine checks in `check-game-rules.cjs` passed (see `game-rules.log`). The terminal entry point was not changed; interactive rendering and the 24-row smoke test are later plan tasks. No validator findings were supplied.
