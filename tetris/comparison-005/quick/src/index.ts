@@ -10,11 +10,11 @@ function frame(game: Game, width: number): string[] {
   const board = game.board.map(row => row.map<string>(cell => cell === null ? "  " : "##"));
   for (const { x, y } of game.activeCells) board[y][x] = "[]";
   const border = `+${"-".repeat(BOARD_DISPLAY_WIDTH - 2)}+`;
-  const score = `Score: ${game.score}`;
-  const status = `${game.gameOver ? "Game Over  " : ""}${score}  Lines: ${game.linesCleared}`;
+  const score = `${game.gameOver ? "Game Over  " : ""}Score: ${game.score}`;
+  const status = `${score}  Lines: ${game.linesCleared}`;
   const controls = "Left/Right: move  Up: rotate  Down: drop  Space: hard drop  Q: quit";
   return [
-    status,
+    status.length <= width ? status : score,
     border,
     ...board.map(row => `|${row.join("")}|`),
     border,

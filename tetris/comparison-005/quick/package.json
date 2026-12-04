@@ -5,7 +5,8 @@
   "type": "commonjs",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start": "tsc -p tsconfig.json && node dist/index.js"
+    "start": "tsc -p tsconfig.json && node dist/index.js",
+    "test": "npm run build && node --test test/game.test.cjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
