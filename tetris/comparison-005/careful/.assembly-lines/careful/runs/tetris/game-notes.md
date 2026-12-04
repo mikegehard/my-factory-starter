@@ -1,0 +1,3 @@
+Implemented the terminal-independent engine in `src/game.ts`. It exposes settled cells, the active piece, line count, score, and game-over state for the upcoming terminal UI. The UI supplies gravity timing via `tick()`. Pieces come from shuffled seven-piece bags; rotations try the original position and then simple wall/floor kicks (not full SRS). Soft and hard drops award one and two points per row, respectively; one through four cleared lines award 100/300/500/800 points.
+
+`game-verification.log` records the build and engine smoke checks. The terminal entry point and permanent tests are left for their respective plan tasks. No validator findings were supplied.

@@ -1,0 +1,17 @@
++ export npm_config_logs_dir=/workspaces/my-factory-starter/tetris/comparison-005/careful/.assembly-lines/careful/runs/tetris/npm-logs
++ npm_config_logs_dir=/workspaces/my-factory-starter/tetris/comparison-005/careful/.assembly-lines/careful/runs/tetris/npm-logs
++ npm install --no-audit --no-fund
+
+added 3 packages in 1s
++ npm ci --no-audit --no-fund
+
+added 3 packages in 384ms
++ test '!' -e dist/index.js
++ npm start
+
+> terminal-tetris@1.0.0 start
+> npm run build --silent && node dist/index.js
+
+Terminal Tetris: TypeScript entry point is ready.
++ test -f dist/index.js
++ git diff --check

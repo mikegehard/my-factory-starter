@@ -1,0 +1,17 @@
+
+> terminal-tetris@1.0.0 test
+> npm run build --silent && node --test dist/game.test.js
+
+✔ movement stops at both side walls without changing the piece (0.822666ms)
+✔ rotation turns in both directions and kicks an I piece away from a wall (0.176666ms)
+✔ gravity locks at the floor and a hard drop stops on the stack (0.513375ms)
+✔ completing a row clears it, shifts the stack down, and awards a line bonus (0.323167ms)
+✔ stacking in the spawn area causes top-out and freezes game state (0.219958ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30.221583

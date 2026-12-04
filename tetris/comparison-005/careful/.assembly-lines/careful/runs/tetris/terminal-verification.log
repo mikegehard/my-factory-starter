@@ -1,0 +1,8 @@
+
+> terminal-tetris@1.0.0 build
+> tsc --project tsconfig.json
+
+PASS: npm start, 24-row frame, gameplay, hard-drop top-out, q and terminal restoration
+PASS: 12-column frame, resize down and back, Ctrl+C and terminal restoration
+Terminal Tetris requires an interactive terminal (TTY).
+PASS: non-TTY exit status

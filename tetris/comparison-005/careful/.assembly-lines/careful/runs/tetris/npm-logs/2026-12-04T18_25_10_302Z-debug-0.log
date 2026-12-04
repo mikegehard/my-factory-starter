@@ -1,0 +1,19 @@
+0 verbose cli /usr/local/bin/node /usr/local/bin/npm
+1 info using npm@11.19.1
+2 info using node@v24.22.3
+3 silly config load:file:/usr/local/lib/node_modules/npm/npmrc
+4 silly config load:file:/workspaces/my-factory-starter/tetris/comparison-005/careful/.npmrc
+5 silly config load:file:/home/node/.npmrc
+6 silly config load:file:/usr/local/share/npm-global/etc/npmrc
+7 verbose title npm run build
+8 verbose argv "run" "build" "--loglevel" "silent"
+9 verbose logfile logs-max:10 dir:/workspaces/my-factory-starter/tetris/comparison-005/careful/.assembly-lines/careful/runs/tetris/npm-logs/2026-12-04T18_25_10_302Z-
+10 verbose logfile /workspaces/my-factory-starter/tetris/comparison-005/careful/.assembly-lines/careful/runs/tetris/npm-logs/2026-12-04T18_25_10_302Z-debug-0.log
+11 silly logfile start cleaning logs, removing 1 files
+12 silly logfile done cleaning log files
+13 verbose cwd /workspaces/my-factory-starter/tetris/comparison-005/careful
+14 verbose os Linux 7.0.14-linuxkit
+15 verbose node v24.22.3
+16 verbose npm  v11.19.1
+17 verbose exit 0
+18 info ok

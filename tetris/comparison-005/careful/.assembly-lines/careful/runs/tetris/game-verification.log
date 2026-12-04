@@ -1,0 +1,5 @@
+
+> terminal-tetris@1.0.0 build
+> tsc --project tsconfig.json
+
+Engine smoke checks passed: rotation, wall collision, gravity, drops, locking, line clearing, scoring, and top-out.

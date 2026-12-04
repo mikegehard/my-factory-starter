@@ -1,0 +1,6 @@
+
+> terminal-tetris@1.0.0 build
+> tsc --project tsconfig.json
+
+PASS: npm start, 24-row frame, gameplay, top-out stops gravity, game-over resize, q and terminal restoration
+PASS: 12-column frame, resize down and back, Ctrl+C and terminal restoration
