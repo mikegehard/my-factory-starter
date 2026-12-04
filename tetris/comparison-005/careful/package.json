@@ -5,7 +5,8 @@
   "type": "commonjs",
   "scripts": {
     "build": "tsc --project tsconfig.json",
-    "start": "npm run build --silent && node dist/index.js"
+    "start": "npm run build --silent && node dist/index.js",
+    "test": "npm run build --silent && node --test dist/game.test.js"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
